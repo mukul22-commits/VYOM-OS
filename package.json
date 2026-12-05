@@ -1,0 +1,52 @@
+{
+  "name": "vyom-os",
+  "version": "0.1.0",
+  "private": true,
+  "description": "VYOM — a spatial operating system for the intelligent, secure future.",
+  "scripts": {
+    "dev": "next dev -p 3000 -H 0.0.0.0",
+    "build": "NODE_ENV=production next build && mkdir -p .next/standalone/public && cp -r .next/static .next/standalone/.next/ && cp -r public/. .next/standalone/public/",
+    "start": "NODE_ENV=production PORT=${PORT:-3000} HOSTNAME=${HOSTNAME:-0.0.0.0} node .next/standalone/server.js",
+    "lint": "next lint",
+    "typecheck": "tsc -p tsconfig.typecheck.json --noEmit",
+    "postinstall": "node scripts/copy-mediapipe.mjs",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "@mediapipe/tasks-vision": "1.0.1",
+    "@react-three/drei": "10.7.8",
+    "@react-three/fiber": "9.7.0",
+    "@react-three/postprocessing": "3.0.5",
+    "@react-three/rapier": "2.2.0",
+    "@simplewebauthn/browser": "13.3.0",
+    "@simplewebauthn/server": "13.3.2",
+    "jose": "6.2.8",
+    "lucide-react": "^1.84.0",
+    "next": "15.5.23",
+    "postprocessing": "^6.36.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "three": "0.185.1",
+    "zustand": "5.0.14"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/eslintrc": "^3.3.6",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "0.185.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^15.5.23",
+    "fake-indexeddb": "^6.2.5",
+    "typescript": "^5.7.0",
+    "vitest": "^4.1.11"
+  },
+  "overrides": {
+    "sharp": "^0.35.3",
+    "postcss": "^8.5.26"
+  }
+}

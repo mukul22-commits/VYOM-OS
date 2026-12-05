@@ -1,11 +1,47 @@
-<div align="center">
+# VYOM — a spatial operating system for the intelligent, secure future.
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Phase 0 + Phase 1 scaffold: security pillar, spatial engine, hand tracking, and
+the glass carousel.
 
-  <h1>Built with AI Studio</h2>
+## Run
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+```bash
+npm install
+npm run dev        # http://localhost:3000 → /os
+```
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+Environment (server-only secrets — see `.env.example`): `VYOM_SESSION_SECRET`,
+`VYOM_INTEGRITY_KEY`, `GEMINI_API_KEY` (Phase 2). Nothing ships to the client.
 
-</div>
+## What's implemented
+
+- **Phase 0 security pillar** — AES-256-GCM vault (Web Crypto), WebAuthn passkey
+  auth + recovery-secret unlock, short-lived HttpOnly sessions, signed release
+  manifest + `/api/integrity`, audit log (client + server), consent ledger,
+  permission matrix, strict CSP/permissions headers, AI proxy that never holds
+  a client-side key.
+- **Phase 1 spatial core** — boot sequence (integrity → vault → particle glyph →
+  consent gate), volumetric room (FBM fog, god rays, ~3k GPU particles), camera
+  drift, ten glass cards on a Rapier kinematic rig with per-card springs and
+  dynamic-drop/reclaim physics, six card states, on-device MediaPipe hand
+  tracking in a Web Worker with mouse/keyboard fallback, gesture grammar
+  (swipe/pinch/pull/freeze/fist/circle), selective bloom + vignette, minimal
+  glass HUD with live FPS/tracking/GPU/log/security chip, adaptive quality.
+
+## Structure
+
+```
+app/        Next.js shell, API routes (auth, ai/stream, integrity)
+core/       rendering, physics, gesture-engine, animation, audio, ai, security, storage
+modules/    the ten glass-carousel modules
+stores/     Zustand (session, gestures, scene)
+hooks/      useHandTracking, useVault, useGestureDispatcher
+components/ boot + HUD
+docs/       threat-model.md, security-decisions.md
+```
+
+## Security posture
+
+See `docs/threat-model.md`. Camera/mic are never requested at boot; hand
+tracking is on-device; the fist gesture privacy-locks the UI; every command
+passes the permission matrix; AI output is never executable.
