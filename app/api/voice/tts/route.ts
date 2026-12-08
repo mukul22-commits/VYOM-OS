@@ -50,6 +50,10 @@ export async function POST(req: Request) {
   if (!session) {
     return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
   }
+  if (!Array.isArray(session.scopes) || !session.scopes.includes("voice")) {
+    auditServer("voice", "tts-scope-denied", { ok: false });
+    return NextResponse.json({ error: "insufficient_scope" }, { status: 403 });
+  }
   if (!rateLimit.consume(session.sub)) {
     auditServer("voice", "tts-rate-limited", { ok: false });
     return NextResponse.json({ error: "rate_limited" }, { status: 429 });
@@ -70,6 +74,7 @@ export async function POST(req: Request) {
         `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
         {
           method: "POST",
+          signal: AbortSignal.timeout(12_000),
           headers: {
             "xi-api-key": elevenKey,
             "Content-Type": "application/json",
@@ -101,7 +106,10 @@ export async function POST(req: Request) {
         detail: `status:${upstream.status}`,
       });
     } catch (err) {
-      auditServer("voice", "tts-elevenlabs-error", { ok: false, detail: String(err) });
+      auditServer("voice", "tts-elevenlabs-error", {
+        ok: false,
+        detail: err instanceof Error ? err.name : "error",
+      });
     }
   }
 
@@ -123,10 +131,15 @@ export async function POST(req: Request) {
     });
 
     const voiceName = pickGeminiVoice(voiceId);
-    const style =
-      typeof body.style === "string" && body.style.trim()
-        ? body.style.trim().slice(0, 120)
-        : "Warm, articulate personal assistant";
+    const cleanedStyle =
+      typeof body.style === "string"
+        ? body.style
+            .replace(/[\u0000-\u001f\u007f]/g, " ")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 120)
+        : "";
+    const style = cleanedStyle || "Warm, articulate personal assistant";
 
     const ttsModels = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"] as const;
     let inline: { data?: string; mimeType?: string } | undefined;

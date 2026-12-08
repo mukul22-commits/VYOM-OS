@@ -1,21 +1,17 @@
-/* Scene root — the Canvas everything renders inside.
-   Boots a single infinite-volume room with fog, particles, camera drift,
-   Rapier physics, glass carousel, selective bloom, and adaptive quality.
-   Includes WebGL capability probing, React ErrorBoundary, context-loss
-   fallback, and an interactive 2D glassmorphic card deck fallback when
-   WebGL is unavailable or fails on constrained/hardened browsers. */
+/* Scene root — the 3D WebGL Canvas everything renders inside.
+   Boots an infinite-volume spatial room with fog, particles, camera drift,
+   Rapier physics, refractive 3D crystal glass carousel, selective bloom, and
+   real-time WebGL telemetry. Removes 2D fallback deck and recovers directly
+   into the 3D WebGL engine on context loss. */
 
 import { Component, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer, Trail } from "@react-three/drei";
 import { Physics } from "@react-three/rapier";
 import * as THREE from "three";
-import { ChevronLeft, ChevronRight, ExternalLink, Layers } from "lucide-react";
 import { useSessionStore } from "@/stores/session";
 import { useGestureStore } from "@/stores/gestures";
-import { useSceneStore } from "@/stores/scene";
 import { useShellStore } from "@/stores/shell";
-import { MODULES } from "@/modules/registry";
 import { detectBrowserCapabilities } from "@/core/platform/capabilities";
 import { Room } from "./room";
 import { ParticleField } from "./particle-field";
@@ -98,96 +94,6 @@ class SceneErrorBoundary extends Component<BoundaryProps, { hasError: boolean }>
   }
 }
 
-export function SpatialFallbackDeck({ reason }: { reason: string }) {
-  const selectedCard = useSceneStore((s) => s.selectedCard) ?? 0;
-  const selectCard = useSceneStore((s) => s.selectCard);
-  const openModule = useSceneStore((s) => s.openModule);
-  const openPanel = useShellStore((s) => s.openPanel);
-  const openModuleApp = useShellStore((s) => s.openModuleApp);
-
-  const safeIdx = ((selectedCard % MODULES.length) + MODULES.length) % MODULES.length;
-  const active = MODULES[safeIdx];
-
-  const activateModule = (idx: number) => {
-    const mod = MODULES[idx];
-    if (!mod) return;
-    openModule(idx);
-    if (mod.panel === "module-app") openModuleApp(mod.id);
-    else if (mod.panel !== "none") openPanel(mod.panel);
-  };
-
-  return (
-    <section
-      className="spatial-fallback-deck"
-      aria-label="2D Spatial Card Deck (WebGL fallback)"
-      data-testid="spatial-fallback-deck"
-    >
-      <div className="spatial-fallback-header">
-        <span className="spatial-fallback-badge">
-          <Layers size={13} /> 2D COMPATIBILITY DECK · {reason}
-        </span>
-      </div>
-
-      <div className="spatial-fallback-stage">
-        <button
-          type="button"
-          className="glass-btn spatial-nav-btn"
-          aria-label="Previous glass card"
-          onClick={() => selectCard((safeIdx - 1 + MODULES.length) % MODULES.length)}
-        >
-          <ChevronLeft size={16} />
-        </button>
-
-        <div
-          className="spatial-fallback-focus"
-          style={{ ["--acc" as string]: active.accent }}
-        >
-          <div className="spatial-fallback-cat">{active.category.toUpperCase()}</div>
-          <h2 className="spatial-fallback-title">{active.name.toUpperCase()}</h2>
-          <p className="spatial-fallback-tagline">{active.tagline}</p>
-          <p className="spatial-fallback-work">{active.work}</p>
-          <button
-            type="button"
-            className="glass-btn primary"
-            onClick={() => activateModule(safeIdx)}
-          >
-            <ExternalLink size={13} /> OPEN {active.name.toUpperCase()}
-          </button>
-        </div>
-
-        <button
-          type="button"
-          className="glass-btn spatial-nav-btn"
-          aria-label="Next glass card"
-          onClick={() => selectCard((safeIdx + 1) % MODULES.length)}
-        >
-          <ChevronRight size={16} />
-        </button>
-      </div>
-
-      <div className="spatial-fallback-strip" role="listbox" aria-label="Glass cards">
-        {MODULES.map((m, idx) => (
-          <button
-            key={m.id}
-            type="button"
-            role="option"
-            aria-selected={idx === safeIdx}
-            className={`spatial-fallback-pill ${idx === safeIdx ? "selected" : ""}`}
-            style={{ ["--acc" as string]: m.accent }}
-            onClick={() => {
-              selectCard(idx);
-              if (idx === safeIdx) activateModule(idx);
-            }}
-          >
-            <span className="spatial-fallback-pill-name">{m.name}</span>
-            <span className="spatial-fallback-pill-cat">{m.category.split(" ")[0]}</span>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 export function SpatialScene() {
   const stage = useSessionStore((s) => s.stage);
   const ready = stage === "ready";
@@ -198,29 +104,70 @@ export function SpatialScene() {
   const qualityPreference = useSessionStore((s) => s.quality);
   const motionEnabled = useSessionStore((s) => s.motionEnabled);
   const panel = useShellStore((s) => s.panel);
-  const [fallbackReason, setFallbackReason] = useState<string | null>(null);
+  const [capsReady, setCapsReady] = useState(false);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [canvasEpoch, setCanvasEpoch] = useState(0);
+  const autoRecoveriesRef = useRef(0);
 
   useEffect(() => {
     const caps = detectBrowserCapabilities();
+    const store = useSessionStore.getState();
     if (caps.softwareGpu || caps.lowEndDevice) {
-      useSessionStore.getState().setSoftwareGpu(true);
-      useSessionStore.getState().setQuality("low");
+      store.setSoftwareGpu(true);
+      store.setQuality("low");
+      store.setEffectiveQuality("low");
     }
     if (caps.prefersReducedMotion) {
-      useSessionStore.getState().setMotionEnabled(false);
+      store.setMotionEnabled(false);
     }
+    store.setTelemetry({
+      gpuName: caps.webgl ? caps.gpuRenderer : "WebGL unavailable",
+    });
+    store.setWebglStats({
+      available: caps.webgl,
+      webgl2: caps.webgl2,
+      version: caps.webgl2 ? "WebGL 2.0" : caps.webgl ? "WebGL 1.0" : "Unavailable",
+      lastEvent: caps.webgl ? "Initialized" : "No WebGL context",
+    });
     if (!caps.webgl) {
-      setFallbackReason(
-        caps.gpuRenderer === "fallback2d-forced"
-          ? "Compatibility mode"
-          : "WebGL unavailable"
-      );
-      useSessionStore.getState().setTelemetry({ gpuName: caps.gpuRenderer });
+      setRecoveryError("WebGL hardware/software context unavailable in this browser.");
     }
+    setCapsReady(true);
   }, []);
 
-  if (fallbackReason) {
-    return <SpatialFallbackDeck reason={fallbackReason} />;
+  if (!capsReady) {
+    return null;
+  }
+
+  if (recoveryError) {
+    if (!ready) {
+      return null;
+    }
+    return (
+      <div
+        className="modal-overlay"
+        style={{ zIndex: 5, pointerEvents: "auto" }}
+        role="region"
+        aria-label="3D Glass Engine Recovery"
+      >
+        <div className="modal">
+          <div className="modal-title">3D GLASS ENGINE STANDBY</div>
+          <div className="modal-sub">{recoveryError}</div>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="glass-btn primary"
+              onClick={() => {
+                setRecoveryError(null);
+                setCanvasEpoch((n) => n + 1);
+              }}
+            >
+              REBUILD 3D GLASS SCENE
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const demandLoop =
@@ -231,11 +178,12 @@ export function SpatialScene() {
     (softwareGpu && panel !== "none");
 
   return (
-    <SceneErrorBoundary onError={(msg) => setFallbackReason(msg)}>
+    <SceneErrorBoundary key={canvasEpoch} onError={(msg) => setRecoveryError(msg)}>
       <Canvas
+        key={canvasEpoch}
         frameloop={demandLoop ? "demand" : "always"}
         shadows={false}
-        dpr={softwareGpu ? 0.65 : lowQuality ? [0.5, 1] : [0.6, 1.6]}
+        dpr={softwareGpu ? 0.75 : lowQuality ? [0.6, 1.1] : [0.75, 1.8]}
         gl={{
           antialias: !lowQuality && !softwareGpu,
           powerPreference: "high-performance",
@@ -243,9 +191,23 @@ export function SpatialScene() {
         }}
         onCreated={({ gl }) => {
           gl.setClearColor(0x000000, 0);
+          gl.toneMapping = THREE.ACESFilmicToneMapping;
+          gl.toneMappingExposure = 1.12;
           gl.domElement.addEventListener("webglcontextlost", (e) => {
             e.preventDefault();
-            setFallbackReason("WebGL context lost");
+            if (autoRecoveriesRef.current < 2) {
+              autoRecoveriesRef.current += 1;
+              setTimeout(() => {
+                setRecoveryError(null);
+                setCanvasEpoch((n) => n + 1);
+              }, 350);
+              return;
+            }
+            setRecoveryError("WebGL context lost — tap Rebuild to reinitialize the 3D crystal stage.");
+          });
+          gl.domElement.addEventListener("webglcontextrestored", () => {
+            autoRecoveriesRef.current = 0;
+            setRecoveryError(null);
           });
         }}
         camera={{ position: [0, 0.65, 15.4], fov: 50, near: 0.1, far: 120 }}
@@ -268,17 +230,20 @@ export function SpatialScene() {
           </Physics>
           <CameraDrift />
           {ready && !privacyLocked && <HandTrail />}
-          <hemisphereLight args={["#9bc4ff", "#071024", 0.55]} />
-          <Environment resolution={lowQuality ? 64 : 128} frames={1}>
-            <Lightformer intensity={2.4} position={[0, 5, 4]} scale={[8, 2.5, 1]} color="#9ec8ff" />
-            <Lightformer intensity={1.6} position={[-6, 2, -4]} scale={[5, 3, 1]} color="#ffffff" />
-            <Lightformer intensity={1.4} position={[6, 1, 2]} scale={[4, 3, 1]} color="#7ed8ff" />
-            <Lightformer intensity={1.1} position={[0, -4, -5]} scale={[10, 2, 1]} color="#6f9cff" />
-          </Environment>
-          {/* Post-processing blacks out entire scenes on some software/broken
-              GPU drivers, and GPU-string detection is racy — so bloom is now
-              OPT-IN: only an explicit "high" preference on a healthy GPU.
-              Everyone else renders un-bloomed but CORRECT. */}
+          <hemisphereLight args={["#9bc4ff", "#071024", softwareGpu ? 0.9 : 0.65]} />
+          {softwareGpu ? (
+            <>
+              <directionalLight position={[4, 6, 8]} intensity={1.1} color="#cfe5ff" />
+              <directionalLight position={[-6, -2, -5]} intensity={0.45} color="#63d8ff" />
+            </>
+          ) : (
+            <Environment resolution={lowQuality ? 64 : 128} frames={1}>
+              <Lightformer intensity={2.6} position={[0, 6, 5]} scale={[9, 2.8, 1]} color="#b4d5ff" />
+              <Lightformer intensity={1.8} position={[-7, 2.5, -4]} scale={[6, 3.2, 1]} color="#ffffff" />
+              <Lightformer intensity={1.6} position={[7, 1.5, 3]} scale={[5, 3.2, 1]} color="#7ed8ff" />
+              <Lightformer intensity={1.2} position={[0, -4, -5]} scale={[10, 2, 1]} color="#6f9cff" />
+            </Environment>
+          )}
           {qualityPreference === "high" && !softwareGpu && !NOFX && (
             <Suspense fallback={null}>
               <Fx />

@@ -25,6 +25,10 @@ async function auth(req: Request): Promise<NextResponse | { sub: string }> {
   if (!session) {
     return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
   }
+  if (!Array.isArray(session.scopes) || !session.scopes.includes("files")) {
+    auditServer("files", "scope-denied", { ok: false });
+    return NextResponse.json({ error: "insufficient_scope" }, { status: 403 });
+  }
   if (!rateLimit.consume(`session:${session.sub}`).allowed) {
     auditServer("files", "rate-limited", { ok: false });
     return NextResponse.json({ error: "rate_limited" }, { status: 429 });
@@ -40,12 +44,14 @@ export async function GET(req: Request) {
     const root = defaultFilesRoot();
     const entries = await fs.readdir(root, { withFileTypes: true });
     const files = entries
+      .filter((e) => !e.isSymbolicLink())
       .map((e) => ({ name: e.name, isDir: e.isDirectory() }))
       .sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1));
     auditServer("files", "list", { ok: true, detail: `${files.length} entries` });
-    return NextResponse.json({ root, files });
+    return NextResponse.json({ root: "sandbox://files", files });
   } catch (err) {
-    auditServer("files", "list-failed", { ok: false, detail: String(err) });
+    const reason = err instanceof Error ? err.name : "error";
+    auditServer("files", "list-failed", { ok: false, detail: reason });
     return NextResponse.json({ error: "files_root_unavailable" }, { status: 503 });
   }
 }
@@ -59,7 +65,8 @@ export async function POST(req: Request) {
 
   const body = (await req.json().catch(() => null)) as { path?: string } | null;
   const requested = body?.path;
-  const verdict = resolveSandboxedPath(defaultFilesRoot(), requested);
+  const rootDir = defaultFilesRoot();
+  const verdict = resolveSandboxedPath(rootDir, requested);
   if (!verdict.ok) {
     auditServer("files", "path-rejected", { ok: false, detail: verdict.error });
     const status = verdict.error === "outside-root" ? 403 : 400;
@@ -70,11 +77,11 @@ export async function POST(req: Request) {
   }
 
   try {
-    // resolve real paths so a symlink planted inside the root cannot escape
-    const realRoot = await fs.realpath(path.dirname(verdict.abs));
+    // Anchor realRoot to the canonical sandbox root itself so a symlinked subdirectory cannot escape.
+    const realRoot = await fs.realpath(rootDir);
     const realAbs = await fs.realpath(verdict.abs);
     if (!realPathInsideRoot(realRoot, realAbs)) {
-      auditServer("files", "symlink-escape-blocked", { ok: false, detail: body?.path });
+      auditServer("files", "symlink-escape-blocked", { ok: false, detail: String(requested) });
       return NextResponse.json({ error: "outside_sandbox" }, { status: 403 });
     }
 
@@ -86,10 +93,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "file_too_large" }, { status: 413 });
     }
     const content = await fs.readFile(realAbs, "utf8");
-    auditServer("files", "read", { ok: true, detail: `${body?.path} (${stat.size} bytes)` });
-    return NextResponse.json({ path: body?.path, content, bytes: stat.size });
+    const safeRel = path.relative(realRoot, realAbs);
+    auditServer("files", "read", { ok: true, detail: `${safeRel} (${stat.size} bytes)` });
+    return NextResponse.json({ path: safeRel, content, bytes: stat.size });
   } catch {
-    auditServer("files", "read-failed", { ok: false, detail: String(body?.path) });
+    auditServer("files", "read-failed", { ok: false, detail: String(requested) });
     return NextResponse.json({ error: "file_not_found" }, { status: 404 });
   }
 }

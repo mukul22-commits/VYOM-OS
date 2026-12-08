@@ -233,18 +233,24 @@ export function CommsPanel() {
       </div>
 
       <div className="personal-tabs">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            className={`action-btn tiny ${tab === t.id ? "selected" : ""}`}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-            {t.id === "receptionist" && escalatedCount > 0 ? ` (${escalatedCount})` : ""}
-          </button>
-        ))}
+        <div role="tablist" aria-label="Communications sections" className="flex flex-wrap items-center gap-1.5">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              className={`action-btn tiny ${tab === t.id ? "selected" : ""}`}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+              {t.id === "receptionist" && escalatedCount > 0 ? ` (${escalatedCount})` : ""}
+            </button>
+          ))}
+        </div>
         <div className="vyom-tabs-spacer" />
         <button
+          type="button"
           className="action-btn tiny"
           onClick={() => {
             setTab("inbox");
@@ -255,6 +261,7 @@ export function CommsPanel() {
           <PhoneCall size={12} /> TEST CALL
         </button>
         <button
+          type="button"
           className="action-btn tiny"
           onClick={() => {
             setTab("inbox");

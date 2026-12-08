@@ -26,8 +26,13 @@ export async function POST(req: Request) {
   const step = new URL(req.url).searchParams.get("step");
   const body = await req.json().catch(() => ({}));
 
+  const sanitizeUsername = (raw: unknown): string =>
+    typeof raw === "string"
+      ? raw.replace(/[\u0000-\u001f\u007f]/g, "").trim()
+      : "";
+
   if (step === "start") {
-    const username = String(body.username ?? "user").trim();
+    const username = sanitizeUsername(body?.username ?? "user") || "user";
     if (!username || username.length > 64) {
       return NextResponse.json({ error: "invalid_username" }, { status: 400 });
     }
@@ -55,7 +60,7 @@ export async function POST(req: Request) {
     if (!expected || expected.type !== "registration") {
       return NextResponse.json({ error: "no_challenge" }, { status: 400 });
     }
-    const username = String(body.username ?? "user").trim();
+    const username = sanitizeUsername(body?.username ?? "user") || "user";
     if (!username || username !== expected.username) {
       auditServer("auth", "register-username-mismatch", { ok: false });
       return NextResponse.json({ error: "username_mismatch" }, { status: 400 });
@@ -75,7 +80,7 @@ export async function POST(req: Request) {
         id: credential.id,
         publicKey: credential.publicKey,
         counter: credential.counter,
-        transports: body.transports ?? [],
+        transports: Array.isArray(body?.transports) ? body.transports : [],
         userId: "vyom-user",
         username,
       });
@@ -86,7 +91,7 @@ export async function POST(req: Request) {
       auditServer("auth", "passkey-registered", { ok: true, detail: credential.id });
       return res;
     } catch (err) {
-      auditServer("auth", "passkey-register-failed", { ok: false, detail: String(err) });
+      auditServer("auth", "passkey-register-failed", { ok: false, detail: err instanceof Error ? err.name : "error" });
       return NextResponse.json({ verified: false, error: "registration_failed" }, { status: 400 });
     }
   }

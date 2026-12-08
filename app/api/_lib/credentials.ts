@@ -28,8 +28,8 @@ function readAll(): Record<string, StoredCredential> {
 }
 
 function writeAll(data: Record<string, StoredCredential>): void {
-  mkdirSync(join(process.cwd(), ".data"), { recursive: true });
-  writeFileSync(FILE, JSON.stringify(data, null, 2));
+  mkdirSync(join(process.cwd(), ".data"), { recursive: true, mode: 0o700 });
+  writeFileSync(FILE, JSON.stringify(data, null, 2), { mode: 0o600 });
 }
 
 export function listCredentials(userId: string): StoredCredential[] {

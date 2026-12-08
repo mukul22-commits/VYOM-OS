@@ -48,7 +48,10 @@ export async function POST(req: Request) {
     if (!expected || expected.type !== "authentication") {
       return NextResponse.json({ error: "no_challenge" }, { status: 400 });
     }
-    const credentialId = String(body.id ?? "");
+    const credentialId = typeof body?.id === "string" ? body.id.trim() : "";
+    if (!credentialId || credentialId.length > 256) {
+      return NextResponse.json({ verified: false, error: "invalid_credential_id" }, { status: 400 });
+    }
     const credential = getCredential(credentialId);
     if (!credential) {
       auditServer("auth", "login-unknown-credential", { ok: false });
@@ -77,7 +80,7 @@ export async function POST(req: Request) {
       auditServer("auth", "passkey-authenticated", { ok: true, detail: credential.userId });
       return res;
     } catch (err) {
-      auditServer("auth", "login-failed", { ok: false, detail: String(err) });
+      auditServer("auth", "login-failed", { ok: false, detail: err instanceof Error ? err.name : "error" });
       return NextResponse.json({ verified: false, error: "authentication_failed" }, { status: 400 });
     }
   }

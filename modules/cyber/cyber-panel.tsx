@@ -84,12 +84,21 @@ export function CyberPanel() {
       <div className="settings-group-label">Cybersecurity Core</div>
 
       <div className="personal-input-row">
-        {TABS.map((t) => (
-          <button key={t.id} className={`action-btn tiny ${tab === t.id ? "" : "muted"}`} onClick={() => setTab(t.id)}>
-            {t.label}
-          </button>
-        ))}
-        <button className="action-btn tiny" onClick={closePanel}>
+        <div role="tablist" aria-label="Cybersecurity sections" className="flex flex-wrap items-center gap-1.5">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              className={`action-btn tiny ${tab === t.id ? "selected" : "muted"}`}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="action-btn tiny" onClick={closePanel}>
           CLOSE
         </button>
       </div>

@@ -36,6 +36,57 @@ const RECEPTIONIST_SYSTEM_INSTRUCTION = [
   "- Draft replies are proposals only and await explicit human approval; for phone-call channels write a natural spoken callback/greeting script, for sms/whatsapp write a crisp mobile reply, and align with personaTone.",
 ].join("\n");
 
+const ALLOWED_CHANNELS = new Set([
+  "phone-call",
+  "sms",
+  "whatsapp",
+  "email",
+  "chat",
+  "voice-note",
+  "calendar-invite",
+]);
+const ALLOWED_CONTACT_TIERS = new Set(["vip", "known", "unknown", "blocked"]);
+const ALLOWED_PERSONA_TONES = new Set([
+  "concise-executive",
+  "warm-professional",
+  "technical",
+]);
+const ALLOWED_POLICY_MODES = new Set([
+  "off",
+  "triage-only",
+  "auto-draft",
+  "strict-gate",
+]);
+const VALID_CATEGORIES = new Set<ReceptionistTriageResult["category"]>([
+  "scheduling",
+  "inquiry",
+  "billing",
+  "security",
+  "personal",
+  "spam",
+]);
+const VALID_URGENCY = new Set<ReceptionistTriageResult["urgency"]>([
+  "low",
+  "normal",
+  "high",
+  "critical",
+]);
+const VALID_ACTIONS = new Set<ReceptionistTriageResult["recommendedAction"]>([
+  "draft-reply",
+  "escalate",
+  "archive",
+  "review",
+]);
+
+function cleanMeta(raw: unknown, maxLen: number): string {
+  if (typeof raw !== "string") return "";
+  return raw
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
 export async function POST(req: Request) {
   hydrateServerEnv();
   const csrf = verifySameOrigin(req);
@@ -44,6 +95,10 @@ export async function POST(req: Request) {
   const session = await getOrRefreshSession(req);
   if (!session) {
     return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
+  }
+  if (!Array.isArray(session.scopes) || !session.scopes.includes("comms")) {
+    auditServer("comms", "receptionist-scope-denied", { ok: false });
+    return NextResponse.json({ error: "insufficient_scope" }, { status: 403 });
   }
   if (!rateLimit.consume(session.sub)) {
     auditServer("comms", "receptionist-rate-limited", { ok: false });
@@ -70,28 +125,51 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "message_too_large" }, { status: 413 });
   }
 
+  const senderName = cleanMeta(body.senderName, 120);
+  const senderHandle = cleanMeta(body.senderHandle, 160);
+  if (!senderName || !senderHandle) {
+    return NextResponse.json({ error: "invalid_schema" }, { status: 400 });
+  }
+  const channel = ALLOWED_CHANNELS.has(String(body.channel ?? ""))
+    ? String(body.channel)
+    : "email";
+  const contactTier = ALLOWED_CONTACT_TIERS.has(String(body.contactTier ?? ""))
+    ? String(body.contactTier)
+    : "unknown";
+  const policyMode = ALLOWED_POLICY_MODES.has(String(body.policyMode ?? ""))
+    ? String(body.policyMode)
+    : "auto-draft";
+  const personaTone = ALLOWED_PERSONA_TONES.has(String(body.personaTone ?? ""))
+    ? String(body.personaTone)
+    : "concise-executive";
+  const subject = cleanMeta(body.subject, 240) || "(no subject)";
+  const cleanBody = body.body.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
+
   const untrustedText = [
-    `Channel: ${String(body.channel ?? "email")}`,
-    `From: ${body.senderName} <${body.senderHandle}>`,
-    `Contact tier: ${String(body.contactTier ?? "unknown")}`,
-    `Subject: ${String(body.subject ?? "(no subject)")}`,
-    `Body:\n${body.body}`,
+    `Channel: ${channel}`,
+    `From: ${senderName} <${senderHandle}>`,
+    `Contact tier: ${contactTier}`,
+    `Subject: ${subject}`,
+    `Body:\n${cleanBody}`,
   ].join("\n");
 
   const suspectedInjection =
-    looksLikeInjection(body.body) || looksLikeInjection(body.subject ?? "");
+    looksLikeInjection(cleanBody) ||
+    looksLikeInjection(subject) ||
+    looksLikeInjection(senderName) ||
+    looksLikeInjection(senderHandle);
 
   const fenced = fenceUntrusted([
     {
-      source: `inbound:${body.channel ?? "email"}:${body.senderHandle}`,
+      source: `inbound:${channel}:${senderHandle}`,
       untrusted: true,
       text: untrustedText,
     },
   ]);
 
   const prompt = [
-    `Policy mode: ${String(body.policyMode ?? "auto-draft")}`,
-    `Desired reply persona tone: ${String(body.personaTone ?? "concise-executive")}`,
+    `Policy mode: ${policyMode}`,
+    `Desired reply persona tone: ${personaTone}`,
     suspectedInjection
       ? "Note: Heuristic filter flagged potential instruction-injection syntax in the message."
       : "",
@@ -190,7 +268,7 @@ export async function POST(req: Request) {
     const redactions: { name: string; redacted: number }[] = [];
     const safeSummary = sanitizeOutput(String(parsed.summary ?? "Incoming message triaged."), redactions);
     const safeDraft =
-      body.policyMode === "triage-only"
+      policyMode === "triage-only"
         ? ""
         : sanitizeOutput(String(parsed.draftReply ?? ""), redactions);
     const safeEscalation = parsed.escalationReason
@@ -204,13 +282,25 @@ export async function POST(req: Request) {
       });
     }
 
+    const safeCategory =
+      typeof parsed.category === "string" && VALID_CATEGORIES.has(parsed.category as ReceptionistTriageResult["category"])
+        ? (parsed.category as ReceptionistTriageResult["category"])
+        : "inquiry";
+    const safeUrgency =
+      typeof parsed.urgency === "string" && VALID_URGENCY.has(parsed.urgency as ReceptionistTriageResult["urgency"])
+        ? (parsed.urgency as ReceptionistTriageResult["urgency"])
+        : "normal";
+    const safeAction =
+      typeof parsed.recommendedAction === "string" &&
+      VALID_ACTIONS.has(parsed.recommendedAction as ReceptionistTriageResult["recommendedAction"])
+        ? (parsed.recommendedAction as ReceptionistTriageResult["recommendedAction"])
+        : "review";
+
     const triage: ReceptionistTriageResult = {
-      category: parsed.category ?? "inquiry",
-      urgency: suspectedInjection ? "critical" : (parsed.urgency ?? "normal"),
+      category: suspectedInjection ? "security" : safeCategory,
+      urgency: suspectedInjection ? "critical" : safeUrgency,
       summary: safeSummary,
-      recommendedAction: suspectedInjection
-        ? "escalate"
-        : (parsed.recommendedAction ?? "review"),
+      recommendedAction: suspectedInjection ? "escalate" : safeAction,
       draftReply: suspectedInjection ? "" : safeDraft,
       escalationReason: suspectedInjection
         ? "Prompt-injection pattern detected in inbound content"
@@ -224,7 +314,8 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ triage });
   } catch (err) {
-    auditServer("comms", "receptionist-failed", { ok: false, detail: String(err) });
+    const reason = err instanceof Error ? err.name : "error";
+    auditServer("comms", "receptionist-failed", { ok: false, detail: reason });
     return NextResponse.json({ error: "receptionist_ai_failed" }, { status: 502 });
   }
 }

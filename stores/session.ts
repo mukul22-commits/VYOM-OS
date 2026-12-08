@@ -1,4 +1,4 @@
-﻿import { create } from "zustand";
+import { create } from "zustand";
 
 export type BootStage =
   | "idle"
@@ -28,6 +28,29 @@ export type AudioState = "offline" | "listening" | "thinking" | "streaming" | "s
 export type QualityPreference = "auto" | "low" | "medium" | "high";
 export type EffectiveQuality = "low" | "medium" | "high";
 
+import type { WebGLDiagnosticsTelemetry } from "@/core/diagnostics/metrics";
+
+export const DEFAULT_WEBGL_TELEMETRY: WebGLDiagnosticsTelemetry = {
+  available: false,
+  webgl2: false,
+  version: "Probing…",
+  fps: 0,
+  targetFps: 60,
+  frameTimeMs: 0,
+  frameBudgetPct: 0,
+  drawCalls: 0,
+  triangles: 0,
+  points: 0,
+  lines: 0,
+  geometries: 0,
+  textures: 0,
+  programs: 0,
+  gpuMemoryEstimateMb: 0,
+  gpuMemoryPressurePct: 0,
+  contextLostCount: 0,
+  lastEvent: null,
+};
+
 interface SessionState {
   stage: BootStage;
   bootError: string | null;
@@ -52,6 +75,7 @@ interface SessionState {
   fps: number;
   gpuName: string | null;
   frameBudgetMs: number;
+  webglStats: WebGLDiagnosticsTelemetry;
 
   setStage: (s: BootStage) => void;
   setBootError: (e: string | null) => void;
@@ -69,6 +93,7 @@ interface SessionState {
   setSoftwareGpu: (v: boolean) => void;
   setMotionEnabled: (v: boolean) => void;
   setTelemetry: (t: Partial<Pick<SessionState, "fps" | "gpuName" | "frameBudgetMs">>) => void;
+  setWebglStats: (w: Partial<WebGLDiagnosticsTelemetry>) => void;
 }
 
 export const useSessionStore = create<SessionState>((set) => ({
@@ -95,6 +120,7 @@ export const useSessionStore = create<SessionState>((set) => ({
   fps: 0,
   gpuName: null,
   frameBudgetMs: 16.6,
+  webglStats: { ...DEFAULT_WEBGL_TELEMETRY },
 
   setStage: (stage) => set({ stage }),
   setBootError: (bootError) => set({ bootError, stage: bootError ? "error" : undefined }),
@@ -109,7 +135,11 @@ export const useSessionStore = create<SessionState>((set) => ({
   setAudioState: (audioState) => set({ audioState }),
   setQuality: (quality) => set({ quality }),
   setEffectiveQuality: (effectiveQuality) => set({ effectiveQuality }),
-	setSoftwareGpu: (v) => set({ softwareGpu: v }),
+  setSoftwareGpu: (v) => set({ softwareGpu: v }),
   setMotionEnabled: (motionEnabled) => set({ motionEnabled }),
   setTelemetry: (t) => set(t),
+  setWebglStats: (w) =>
+    set((s) => ({
+      webglStats: { ...s.webglStats, ...w },
+    })),
 }));

@@ -26,6 +26,7 @@ export type ShellPanel =
   | "enterprise"
   | "autonomy"
   | "security"
+  | "diagnostics"
   | "phone";
 
 interface ShellState {

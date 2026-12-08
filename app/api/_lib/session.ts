@@ -35,6 +35,8 @@ export async function issueSession(
   const now = Math.floor(Date.now() / 1000);
   return new SignJWT({ role: "user", scopes })
     .setProtectedHeader({ alg: "HS256" })
+    .setIssuer("vyom-os")
+    .setAudience("vyom-session")
     .setSubject(userId)
     .setIssuedAt(now)
     .setExpirationTime(now + SESSION_TTL)
@@ -47,7 +49,12 @@ export async function verifySession(
   try {
     const { payload } = await jwtVerify(token, getSessionSecretBytes(), {
       algorithms: ["HS256"],
+      issuer: "vyom-os",
+      audience: "vyom-session",
     });
+    if (typeof payload.sub !== "string" || !Array.isArray(payload.scopes)) {
+      return null;
+    }
     return payload as unknown as SessionPayload;
   } catch {
     return null;

@@ -55,6 +55,20 @@ export function GlyphAssembly() {
       vy: (Math.random() - 0.5) * 0.01,
     }));
 
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (prefersReduced) {
+      ctx.clearRect(0, 0, W, H);
+      for (const p of particles) {
+        ctx.fillStyle = "rgba(180, 205, 255, 0.95)";
+        ctx.fillRect(p.tx * W, p.ty * H, 2.2, 2.2);
+      }
+      return;
+    }
+
     let raf = 0;
     const start = performance.now();
     const DURATION = 2600;
@@ -82,6 +96,7 @@ export function GlyphAssembly() {
   return (
     <canvas
       ref={canvasRef}
+      aria-label="VYOM spatial glyph assembly"
       style={{ width: "min(60vw, 560px)", height: "auto", opacity: 0.95 }}
     />
   );
@@ -131,7 +146,7 @@ export function BootOverlay({
         {bootError && (
           <div className="boot-error">
             <div>{bootError}</div>
-            <button className="glass-btn" onClick={onRetry}>
+            <button type="button" className="glass-btn" onClick={onRetry}>
               RETRY
             </button>
           </div>

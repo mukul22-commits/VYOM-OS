@@ -69,7 +69,12 @@ export async function runAI(
   if (request.prompt.length > MAX_PROMPT) {
     throw new AIProviderError("bad-request", "prompt too large");
   }
-  const blocks = (request.sandboxedContext ?? []).slice(0, MAX_CONTEXT_BLOCKS);
+  const rawBlocks = Array.isArray(request.sandboxedContext) ? request.sandboxedContext : [];
+  const blocks = rawBlocks.slice(0, MAX_CONTEXT_BLOCKS).map((b) => ({
+    source: typeof b?.source === "string" ? b.source.slice(0, 120) : "context",
+    untrusted: true as const,
+    text: typeof b?.text === "string" ? b.text : "",
+  }));
   const contextText = blocks.map((b) => b.text).join("\n");
   if (contextText.length > MAX_CONTEXT_LEN) {
     throw new AIProviderError("bad-request", "context too large");
@@ -84,7 +89,17 @@ export async function runAI(
   // ---- build the message window -------------------------------------------
   const system = SYSTEM_PROMPT;
   const userTurn = buildUserTurn(request.prompt, request.module, blocks);
-  const history: AIMessage[] = (request.history ?? []).slice(-24);
+  const rawHistory = Array.isArray(request.history) ? request.history : [];
+  const history: AIMessage[] = rawHistory
+    .filter(
+      (h): h is AIMessage =>
+        Boolean(h) &&
+        (h.role === "user" || h.role === "assistant") &&
+        typeof h.content === "string" &&
+        h.content.length <= MAX_PROMPT
+    )
+    .slice(-24)
+    .map((h) => ({ role: h.role, content: h.content }));
   const messages: AIMessage[] = [...history, { role: "user", content: userTurn }];
 
   // ---- provider chain (client preference is a validated hint) --------------

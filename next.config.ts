@@ -42,16 +42,21 @@ export default function nextConfig(phase: string): NextConfig {
     reactStrictMode: true,
     poweredByHeader: false,
     images: { unoptimized: true },
-    eslint: { ignoreDuringBuilds: true },
-    typescript: { ignoreBuildErrors: true },
+    eslint: { ignoreDuringBuilds: false },
+    typescript: { ignoreBuildErrors: false },
     outputFileTracingExcludes: {
       "*": [
         "./.data/**/*",
+        "./.aistudio/**/*",
+        "./.next-dev/**/*",
+        "./docs/**/*",
+        "./scripts/**/*",
         "./public/assets/**/*",
         "./public/mediapipe/**/*",
         "./tests/**/*",
         "./e2e/**/*",
         "./test-results/**/*",
+        "./playwright-report/**/*",
         "./.playwright-cli/**/*",
         "./node_modules/typescript/**/*",
         "./node_modules/@swc/**/*",
@@ -116,9 +121,7 @@ export default function nextConfig(phase: string): NextConfig {
       ],
     },
     experimental: {
-      optimizePackageImports: ["lucide-react", "@react-three/drei"],
-      parallelServerCompiles: true,
-      parallelServerBuildTraces: true,
+      optimizePackageImports: ["lucide-react", "@react-three/drei", "@react-three/fiber"],
     },
     async headers() {
       return [

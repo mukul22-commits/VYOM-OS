@@ -17,6 +17,8 @@ import { useCommsStore } from "@/stores/comms";
 import { useAgentOSStore } from "@/core/agents/store";
 import { useSettingsStore } from "@/stores/settings";
 import { useNetworkStore } from "@/stores/network";
+import { useBatteryStore } from "@/stores/battery";
+import { formatDurationSec } from "@/core/platform/battery";
 import { MODULES } from "@/modules/registry";
 import { PrivacyIndicator } from "@/components/privacy/privacy-indicator";
 
@@ -92,7 +94,9 @@ export function Hud() {
   const commsUnread = commsMessages.filter((m) => m.status === "unread" || m.status === "draft-ready").length;
   const dash = useSettingsStore((s) => s.dashboard);
   const net = useNetworkStore();
+  const battery = useBatteryStore();
   const [netOpen, setNetOpen] = useState(false);
+  const [batOpen, setBatOpen] = useState(false);
   const [log, setLog] = useState<{ ts: number; source: string; action: string; ok: boolean; severity: string }[]>([]);
 
   useEffect(() => {
@@ -105,6 +109,34 @@ export function Hud() {
     if (stage !== "ready") return;
     return useNetworkStore.getState().startPolling(12_000);
   }, [stage]);
+
+  useEffect(() => {
+    if (stage !== "ready") return;
+    return useBatteryStore.getState().startMonitoring();
+  }, [stage]);
+
+  useEffect(() => {
+    if (!netOpen && !batOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setNetOpen(false);
+        setBatOpen(false);
+      }
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && !target.closest(".hud-tl")) {
+        setNetOpen(false);
+        setBatOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [netOpen, batOpen]);
 
   useEffect(() => {
     const onAudit = (e: Event) => {
@@ -146,10 +178,24 @@ export function Hud() {
       ? `${net.overallRttMs} ms · ${net.quality.toUpperCase()}`
       : "CHECKING…";
 
+  const batTone: "default" | "ok" | "warn" | "critical" = !battery.initialized || !battery.supported
+    ? "default"
+    : battery.healthLabel === "CRITICAL"
+      ? "critical"
+      : battery.healthLabel === "LOW"
+        ? "warn"
+        : "ok";
+
+  const batText = !battery.initialized
+    ? "PROBING…"
+    : !battery.supported
+      ? "N/A"
+      : `${battery.healthPct ?? battery.chargePct ?? 0}% · ${battery.charging ? "CHG" : battery.healthLabel}`;
+
   return (
     <>
-      {/* top-left: essential SYS indicator + backend NET latency chip + optional telemetry */}
-      {(dash.showSystemChip || dash.showLatencyChip !== false || dash.telemetryFpsGpu) && (
+      {/* top-left: essential SYS indicator + backend NET latency + BAT health chip + optional telemetry */}
+      {(dash.showSystemChip || dash.showLatencyChip !== false || dash.showBatteryChip !== false || dash.telemetryFpsGpu) && (
         <div className="hud hud-tl">
           <div className="hud-tl-row">
             {dash.showSystemChip && (
@@ -159,13 +205,32 @@ export function Hud() {
               <button
                 type="button"
                 className={`hud-chip hud-chip-btn ${netTone === "default" ? "" : `tone-${netTone}`}`}
-                onClick={() => setNetOpen((v) => !v)}
+                onClick={() => {
+                  setBatOpen(false);
+                  setNetOpen((v) => !v);
+                }}
                 aria-expanded={netOpen}
-                aria-label={`Backend network latency ${netText}. Click for service breakdown.`}
+                aria-label={`NET ${netText}: Backend network latency breakdown`}
                 title="Inspect backend service latency and connection speed"
               >
-                <span className="hud-chip-label">NET</span>
+                <span className="hud-chip-label">NET</span>{" "}
                 <span className="hud-chip-value">{netText}</span>
+              </button>
+            )}
+            {dash.showBatteryChip !== false && (
+              <button
+                type="button"
+                className={`hud-chip hud-chip-btn ${batTone === "default" ? "" : `tone-${batTone}`}`}
+                onClick={() => {
+                  setNetOpen(false);
+                  setBatOpen((v) => !v);
+                }}
+                aria-expanded={batOpen}
+                aria-label={`BAT ${batText}: Hardware battery health and power state`}
+                title={battery.detail}
+              >
+                <span className="hud-chip-label">BAT</span>{" "}
+                <span className="hud-chip-value">{batText}</span>
               </button>
             )}
           </div>
@@ -202,6 +267,16 @@ export function Hud() {
                 </button>
                 <button
                   type="button"
+                  className="action-btn tiny"
+                  onClick={() => {
+                    setNetOpen(false);
+                    openPanel("diagnostics");
+                  }}
+                >
+                  DIAGNOSTICS
+                </button>
+                <button
+                  type="button"
                   className="action-btn tiny selected"
                   onClick={() => {
                     setNetOpen(false);
@@ -209,6 +284,62 @@ export function Hud() {
                   }}
                 >
                   PHONE ACCESS
+                </button>
+              </div>
+            </div>
+          )}
+          {batOpen && dash.showBatteryChip !== false && (
+            <div className="net-popover" role="region" aria-label="Hardware Battery Health">
+              <div className="net-popover-head">
+                <span>BATTERY HEALTH</span>
+                <span className="net-popover-meta">
+                  {battery.supported ? battery.healthLabel : "RESTRICTED"}
+                </span>
+              </div>
+              <div className="net-row">
+                <span className="net-svc">Health Index</span>
+                <span className={`net-svc-val ${batTone === "critical" ? "err" : batTone === "warn" ? "warn" : "ok"}`}>
+                  {battery.supported && battery.healthPct !== null ? `${battery.healthPct}%` : "N/A"}
+                </span>
+              </div>
+              <div className="net-row">
+                <span className="net-svc">Charge Level</span>
+                <span className="net-svc-val">
+                  {battery.supported && battery.chargePct !== null ? `${battery.chargePct}%` : "—"}
+                </span>
+              </div>
+              <div className="net-row">
+                <span className="net-svc">Power Source</span>
+                <span className="net-svc-val">
+                  {!battery.supported ? "Unavailable" : battery.charging ? "AC / Charging" : "Battery"}
+                </span>
+              </div>
+              <div className="net-row">
+                <span className="net-svc">{battery.charging ? "Time to Full" : "Remaining"}</span>
+                <span className="net-svc-val">
+                  {battery.charging
+                    ? formatDurationSec(battery.chargingTimeSec)
+                    : formatDurationSec(battery.dischargingTimeSec)}
+                </span>
+              </div>
+              <div className="settings-hint">{battery.detail}</div>
+              <div className="net-popover-actions">
+                <button
+                  type="button"
+                  className="action-btn tiny"
+                  onClick={() => void battery.refreshNow()}
+                >
+                  RE-READ
+                </button>
+                <button
+                  type="button"
+                  className="action-btn tiny selected"
+                  onClick={() => {
+                    setBatOpen(false);
+                    openPanel("diagnostics");
+                  }}
+                >
+                  DIAGNOSTICS
                 </button>
               </div>
             </div>
@@ -297,6 +428,7 @@ export function Hud() {
               <span className="focus-chip-title">{mod.name.toUpperCase()}</span>
               <span className="focus-chip-sub">{mod.work}</span>
               <button
+                type="button"
                 className="action-btn tiny selected"
                 onClick={() => {
                   if (mod.panel === "module-app") openModuleApp(mod.id);
@@ -305,7 +437,7 @@ export function Hud() {
               >
                 OPEN APP
               </button>
-              <button className="action-btn tiny" onClick={() => collapseModule()}>
+              <button type="button" className="action-btn tiny" onClick={() => collapseModule()}>
                 BACK
               </button>
             </div>
@@ -363,6 +495,7 @@ export function Hud() {
           {/* Optional controls toggled from Dashboard checkboxes */}
           {dash.dockPersonal && (
             <button
+              type="button"
               className={`action-btn ${panel === "personal" ? "selected" : ""}`}
               onClick={() => togglePanel("personal")}
               title="Personal OS (Tasks, Notes, Reminders)"
@@ -372,6 +505,7 @@ export function Hud() {
           )}
           {dash.dockMemory && (
             <button
+              type="button"
               className={`action-btn ${panel === "memory" ? "selected" : ""}`}
               onClick={() => togglePanel("memory")}
               title="Memory & Knowledge Vault"
@@ -381,6 +515,7 @@ export function Hud() {
           )}
           {dash.dockWorkspaces && (
             <button
+              type="button"
               className={`action-btn ${panel === "workspaces" ? "selected" : ""}`}
               onClick={() => togglePanel("workspaces")}
               title="Spatial Workspaces"
@@ -390,6 +525,7 @@ export function Hud() {
           )}
           {dash.dockDeveloper && (
             <button
+              type="button"
               className={`action-btn ${panel === "developer" ? "selected" : ""}`}
               onClick={() => togglePanel("developer")}
               title="Developer OS"
@@ -399,6 +535,7 @@ export function Hud() {
           )}
           {dash.dockAppsManager && (
             <button
+              type="button"
               className={`action-btn ${panel === "apps" ? "selected" : ""}`}
               onClick={() => togglePanel("apps")}
               title="Application Ecosystem & Grants"
@@ -408,6 +545,7 @@ export function Hud() {
           )}
           {dash.dockAgents && (
             <button
+              type="button"
               className={`action-btn ${panel === "agents" ? "selected" : ""} ${agentsActive > 0 ? "live" : ""}`}
               onClick={() => togglePanel("agents")}
               title="Agents"
@@ -417,6 +555,7 @@ export function Hud() {
           )}
           {dash.dockVision && (
             <button
+              type="button"
               className={`action-btn ${panel === "vision" ? "selected" : ""}`}
               onClick={() => togglePanel("vision")}
               title="Vision & Multimodal"
@@ -426,6 +565,7 @@ export function Hud() {
           )}
           {dash.dockXr && (
             <button
+              type="button"
               className={`action-btn ${panel === "xr" ? "selected" : ""}`}
               onClick={() => togglePanel("xr")}
               title="XR & Spatial Interface"
@@ -435,6 +575,7 @@ export function Hud() {
           )}
           {dash.dockMesh && (
             <button
+              type="button"
               className={`action-btn ${panel === "distributed" ? "selected" : ""}`}
               onClick={() => togglePanel("distributed")}
               title="Distributed Mesh"
@@ -444,6 +585,7 @@ export function Hud() {
           )}
           {dash.dockEnterprise && (
             <button
+              type="button"
               className={`action-btn ${panel === "enterprise" ? "selected" : ""}`}
               onClick={() => togglePanel("enterprise")}
               title="Enterprise & Organization"
@@ -453,6 +595,7 @@ export function Hud() {
           )}
           {dash.dockAutonomy && (
             <button
+              type="button"
               className={`action-btn ${panel === "autonomy" ? "selected" : ""}`}
               onClick={() => togglePanel("autonomy")}
               title="Autonomous Intelligence"
@@ -462,6 +605,7 @@ export function Hud() {
           )}
           {dash.dockCyber && (
             <button
+              type="button"
               className={`action-btn ${panel === "cyber" ? "selected" : ""}`}
               onClick={() => togglePanel("cyber")}
               title="Cybersecurity Operations"
@@ -471,6 +615,7 @@ export function Hud() {
           )}
           {dash.dockSoc && (
             <button
+              type="button"
               className={`action-btn ${panel === "soc" ? "selected" : ""}`}
               onClick={() => togglePanel("soc")}
               title="SOC Command Center"
@@ -480,6 +625,7 @@ export function Hud() {
           )}
           {dash.dockDfir && (
             <button
+              type="button"
               className={`action-btn ${panel === "dfir" ? "selected" : ""}`}
               onClick={() => togglePanel("dfir")}
               title="DFIR Case Workspace"
@@ -489,6 +635,7 @@ export function Hud() {
           )}
           {dash.dockIntel && (
             <button
+              type="button"
               className={`action-btn ${panel === "threat-intel" ? "selected" : ""}`}
               onClick={() => togglePanel("threat-intel")}
               title="Threat Intelligence"
@@ -498,11 +645,24 @@ export function Hud() {
           )}
           {dash.dockSecurity && (
             <button
+              type="button"
               className={`action-btn ${panel === "security" ? "selected" : ""}`}
               onClick={() => togglePanel("security")}
               title="Security Command Center"
             >
               SEC
+            </button>
+          )}
+          {dash.dockDiagnostics && (
+            <button
+              type="button"
+              className={`action-btn ${panel === "diagnostics" ? "selected" : ""}`}
+              aria-pressed={panel === "diagnostics"}
+              aria-label="DIAG: Open System Diagnostics"
+              onClick={() => togglePanel("diagnostics")}
+              title="System Diagnostics (CPU, Memory, Processes)"
+            >
+              DIAG
             </button>
           )}
 

@@ -5,7 +5,7 @@
    Camera consent is gated on the handshake step; camera is never requested at
    boot. All HUD telemetry is local; no analytics beacon exists. */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useSessionStore } from "@/stores/session";
 import { useGestureStore } from "@/stores/gestures";
@@ -13,6 +13,7 @@ import { useSettingsStore, hydrateSettings } from "@/stores/settings";
 import { useLocationStore } from "@/stores/location";
 import { useNotificationStore } from "@/stores/notifications";
 import { useWorkspaceStore } from "@/stores/workspace";
+import { useShellStore } from "@/stores/shell";
 import { useVault } from "@/hooks/use-vault";
 import { useHandTracking } from "@/hooks/use-hand-tracking";
 import { useGestureDispatcher } from "@/hooks/use-gestures";
@@ -27,17 +28,72 @@ import { Toasts } from "@/components/notifications/toasts";
 import { VoiceBar } from "@/components/voice/voice-bar";
 import { voiceManager } from "@/core/voice/manager";
 import { BootOverlay, VaultModal, ConsentGate } from "@/components/boot/boot";
+import { vault } from "@/core/security/vault";
+
+const CHUNK_RELOAD_KEY = "vyom_chunk_reload_at";
+
+function isChunkLoadError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const name = (err as { name?: unknown }).name;
+  const msg = (err as { message?: unknown }).message;
+  return (
+    name === "ChunkLoadError" ||
+    (typeof msg === "string" && /Loading chunk|ChunkLoadError|Failed to fetch dynamically imported module/i.test(msg))
+  );
+}
+
+async function loadChunkWithRetry<T>(loader: () => Promise<T>, retries = 2): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await loader();
+    } catch (err) {
+      lastErr = err;
+      if (!isChunkLoadError(err) || attempt === retries) break;
+      await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+    }
+  }
+  if (typeof window !== "undefined" && isChunkLoadError(lastErr)) {
+    try {
+      const prev = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) ?? "0");
+      if (Date.now() - prev > 30_000) {
+        sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+        window.location.reload();
+      }
+    } catch {
+      /* sessionStorage unavailable */
+    }
+  }
+  throw lastErr;
+}
+
+class ChunkBoundary extends Component<
+  { fallback: (reset: () => void) => ReactNode; children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  reset = () => this.setState({ hasError: false });
+  render() {
+    if (this.state.hasError) return this.props.fallback(this.reset);
+    return this.props.children;
+  }
+}
 
 const SpatialScene = dynamic(
-  () => import("@/core/rendering/scene").then((m) => m.SpatialScene),
+  () => loadChunkWithRetry(() => import("@/core/rendering/scene").then((m) => m.SpatialScene)),
   { ssr: false }
 );
 const Overlays = dynamic(
-  () => import("@/components/shell/overlays").then((m) => m.Overlays),
+  () => loadChunkWithRetry(() => import("@/components/shell/overlays").then((m) => m.Overlays)),
   { ssr: false }
 );
 
 export default function OsPage() {
+  const [sceneKey, setSceneKey] = useState(0);
+  const [overlaysKey, setOverlaysKey] = useState(0);
   const stage = useSessionStore((s) => s.stage);
   const bootError = useSessionStore((s) => s.bootError);
   const privacyLocked = useSessionStore((s) => s.privacyLocked);
@@ -102,17 +158,25 @@ export default function OsPage() {
       }
       setVaultError(null);
       audio.startPad();
-      // Vault unlock proves local presence — mint the loopback relay session
-      // (ai/voice scopes) so voice + AI panels work without a passkey.
+      // Vault unlock derives a zero-knowledge operator claim proof — mint the scoped
+      // session when permitted by host policy (loopback or unclaimed remote host).
       try {
+        const claim = vault.getSessionClaim();
         const r = await fetch("/api/auth/vault-bootstrap", {
           method: "POST",
           credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ vaultClaim: claim }),
         });
         if (r.ok) {
           setAuthenticated(true);
         } else if (r.status === 403) {
-          setVaultError("This host enforces passkey sign-in — use CONTINUE WITH PASSKEY above.");
+          const errPayload = (await r.json().catch(() => ({}))) as { error?: string };
+          setVaultError(
+            errPayload.error === "vault_claim_mismatch"
+              ? "Recovery secret does not match this host's claimed operator vault."
+              : "This host enforces passkey sign-in — use CONTINUE WITH PASSKEY above."
+          );
           return;
         }
       } catch {
@@ -291,7 +355,33 @@ export default function OsPage() {
         <div className="live-wallpaper-scrim" />
       </div>
       <video ref={videoRef} style={{ display: "none" }} muted playsInline />
-      <SpatialScene />
+      <ChunkBoundary
+        key={sceneKey}
+        fallback={(reset) => (
+          <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="3D Glass Engine Recovery">
+            <div className="modal">
+              <div className="modal-title">3D GLASS ENGINE RECOVERING</div>
+              <div className="modal-sub">
+                The 3D WebGL spatial chunk was refreshed on the server. Rebuild the 3D crystal stage to continue.
+              </div>
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="glass-btn primary"
+                  onClick={() => {
+                    reset();
+                    setSceneKey((k) => k + 1);
+                  }}
+                >
+                  REBUILD 3D ENGINE
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      >
+        <SpatialScene />
+      </ChunkBoundary>
       {bareDiag && (
         <div className="ui-layer" style={{ pointerEvents: "none" }}>
           <div className="bare-diag-tag">BARE DIAG MODE</div>
@@ -302,7 +392,43 @@ export default function OsPage() {
           <Hud />
           <Toasts />
           <VoiceBar />
-          <Overlays />
+          <ChunkBoundary
+            key={overlaysKey}
+            fallback={(reset) => (
+              <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Workspace Recovery">
+                <div className="modal">
+                  <div className="modal-title">WORKSPACE CHUNK RECOVERING</div>
+                  <div className="modal-sub">
+                    A UI overlay chunk was updated on the server. Reload or retry the overlay layer.
+                  </div>
+                  <div className="modal-actions">
+                    <button
+                      type="button"
+                      className="glass-btn"
+                      onClick={() => {
+                        useShellStore.getState().closePanel();
+                        reset();
+                      }}
+                    >
+                      CLOSE PANEL
+                    </button>
+                    <button
+                      type="button"
+                      className="glass-btn primary"
+                      onClick={() => {
+                        reset();
+                        setOverlaysKey((k) => k + 1);
+                      }}
+                    >
+                      RETRY OVERLAYS
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          >
+            <Overlays />
+          </ChunkBoundary>
           <BootOverlay stage={stage} bootError={bootError} onRetry={runIntegrity} />
           {stage === "vault" && initialized !== null && (
             <VaultModal

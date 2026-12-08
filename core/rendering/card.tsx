@@ -77,13 +77,15 @@ export function Card({ index }: CardProps) {
     const t = state.clock.elapsedTime;
     const s = useSceneStore.getState();
     const g = useGestureStore.getState();
+    const motion = useSessionStore.getState().motionEnabled;
 
     // --- resolve target position ------------------------------------------
     const slotAngle = (index / MODULES.length) * Math.PI * 2 + s.rigAngle;
     const slot = slotVec.current;
+    const floatOffset = motion ? Math.sin(t * 0.7 + phase.current) * floatAmp.current : 0;
     slot.set(
       Math.sin(slotAngle) * RADIUS,
-      0.45 + Math.sin(t * 0.7 + phase.current) * floatAmp.current,
+      0.45 + floatOffset,
       Math.cos(slotAngle) * RADIUS
     );
 
@@ -257,52 +259,102 @@ export function Card({ index }: CardProps) {
             }
           }}
         >
-          {/* Main translucent crystal glass body (depth 0.08, radius 0.032 < half-depth) */}
-          <RoundedBox args={[2.1, 3.1, 0.08]} radius={0.032} smoothness={lowQuality ? 2 : 5} renderOrder={2}>
-            <GlassMaterial accent={config.accent} roughness={0.08} />
+          {/* Outer 3D beveled refractive crystal glass slab */}
+          <RoundedBox args={[2.14, 3.14, 0.11]} radius={0.044} smoothness={lowQuality ? 3 : 6} renderOrder={2}>
+            <GlassMaterial accent={config.accent} roughness={0.06} />
           </RoundedBox>
 
-          {/* Subtle frosted inner veil leaving center crystal clear */}
-          <mesh position={[0, 0, 0.044]} renderOrder={3}>
-            <planeGeometry args={[1.94, 2.94]} />
-            <meshBasicMaterial
-              color="#07132d"
+          {/* Inner recessed 3D optical core pane for dual-layer glass parallax depth */}
+          <RoundedBox args={[1.92, 2.9, 0.038]} position={[0, 0, 0.012]} radius={0.022} smoothness={2} renderOrder={3}>
+            <meshPhysicalMaterial
+              color="#0a1c42"
               transparent
-              opacity={0.12}
+              opacity={0.18}
+              roughness={0.12}
+              metalness={0.12}
+              clearcoat={0.85}
+              clearcoatRoughness={0.08}
+              envMapIntensity={1.25}
               depthWrite={false}
             />
-          </mesh>
+          </RoundedBox>
 
-          {/* Diagonal glass sheen reflection band */}
-          <mesh position={[-0.22, 0.45, 0.048]} rotation={[0, 0, -0.35]} renderOrder={4}>
+          {/* Diagonal 3D glass sheen reflection band */}
+          <mesh position={[-0.22, 0.45, 0.058]} rotation={[0, 0, -0.35]} renderOrder={4}>
             <planeGeometry args={[0.38, 2.6]} />
             <meshBasicMaterial
               color="#ffffff"
               transparent
-              opacity={highlighted ? 0.09 : 0.045}
+              opacity={highlighted ? 0.1 : 0.05}
               blending={THREE.AdditiveBlending}
               depthWrite={false}
             />
           </mesh>
 
-          {/* Hollow glass perimeter bevel rails (top / bottom / left / right) */}
-          <group position={[0, 0, 0.052]}>
-            <mesh position={[0, 1.51, 0]} renderOrder={6}>
-              <boxGeometry args={[2.02, 0.024, 0.012]} />
-              <meshBasicMaterial color={config.accent} transparent opacity={edgeOpacity} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+          {/* Physical 3D metallic-glass perimeter bevel rails & chamfered brackets */}
+          <group position={[0, 0, 0.058]}>
+            <mesh position={[0, 1.52, 0]} renderOrder={6}>
+              <boxGeometry args={[2.04, 0.026, 0.022]} />
+              <meshStandardMaterial
+                color="#dcebff"
+                metalness={0.82}
+                roughness={0.16}
+                emissive={config.accent}
+                emissiveIntensity={highlighted ? 1.15 : edgeOpacity}
+                toneMapped={false}
+              />
             </mesh>
-            <mesh position={[0, -1.51, 0]} renderOrder={6}>
-              <boxGeometry args={[2.02, 0.024, 0.012]} />
-              <meshBasicMaterial color={config.accent} transparent opacity={edgeOpacity * 0.8} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+            <mesh position={[0, -1.52, 0]} renderOrder={6}>
+              <boxGeometry args={[2.04, 0.026, 0.022]} />
+              <meshStandardMaterial
+                color="#dcebff"
+                metalness={0.82}
+                roughness={0.16}
+                emissive={config.accent}
+                emissiveIntensity={highlighted ? 0.95 : edgeOpacity * 0.8}
+                toneMapped={false}
+              />
             </mesh>
-            <mesh position={[-1.01, 0, 0]} renderOrder={6}>
-              <boxGeometry args={[0.024, 3.0, 0.012]} />
-              <meshBasicMaterial color={config.accent} transparent opacity={edgeOpacity * 0.88} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+            <mesh position={[-1.02, 0, 0]} renderOrder={6}>
+              <boxGeometry args={[0.026, 3.02, 0.022]} />
+              <meshStandardMaterial
+                color="#dcebff"
+                metalness={0.82}
+                roughness={0.16}
+                emissive={config.accent}
+                emissiveIntensity={highlighted ? 1.05 : edgeOpacity * 0.88}
+                toneMapped={false}
+              />
             </mesh>
-            <mesh position={[1.01, 0, 0]} renderOrder={6}>
-              <boxGeometry args={[0.024, 3.0, 0.012]} />
-              <meshBasicMaterial color={config.accent} transparent opacity={edgeOpacity * 0.88} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+            <mesh position={[1.02, 0, 0]} renderOrder={6}>
+              <boxGeometry args={[0.026, 3.02, 0.022]} />
+              <meshStandardMaterial
+                color="#dcebff"
+                metalness={0.82}
+                roughness={0.16}
+                emissive={config.accent}
+                emissiveIntensity={highlighted ? 1.05 : edgeOpacity * 0.88}
+                toneMapped={false}
+              />
             </mesh>
+            {[
+              [-0.96, 1.46],
+              [0.96, 1.46],
+              [-0.96, -1.46],
+              [0.96, -1.46],
+            ].map(([cx, cy], idx) => (
+              <mesh key={idx} position={[cx, cy, 0.008]} renderOrder={7}>
+                <boxGeometry args={[0.09, 0.09, 0.032]} />
+                <meshStandardMaterial
+                  color="#eef5ff"
+                  metalness={0.9}
+                  roughness={0.12}
+                  emissive={config.accent}
+                  emissiveIntensity={highlighted ? 1.25 : 0.45}
+                  toneMapped={false}
+                />
+              </mesh>
+            ))}
           </group>
 
           {/* Top category badge on glass header */}

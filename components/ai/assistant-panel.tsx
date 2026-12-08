@@ -9,9 +9,11 @@ import { useEffect, useRef, useState } from "react";
 import {
   Bot,
   Check,
+  Copy,
   Database,
   MapPin,
   PhoneCall,
+  RotateCcw,
   Send,
   ShieldCheck,
   Square,
@@ -125,6 +127,7 @@ export function AssistantPanel() {
   const [attachContext, setAttachContext] = useState(true);
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [actionNote, setActionNote] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastSpokenIdRef = useRef<string | null>(null);
 
@@ -170,6 +173,25 @@ export function AssistantPanel() {
     });
   };
 
+  const copyTurn = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1600);
+    } catch {
+      /* clipboard permission denied */
+    }
+  };
+
+  const retryFromTurn = (idx: number) => {
+    for (let i = idx - 1; i >= 0; i--) {
+      if (turns[i].role === "user" && turns[i].content.trim()) {
+        void handleSend(turns[i].content);
+        break;
+      }
+    }
+  };
+
   const activeVoiceId = config?.voice?.id ?? "ibbx9zDYGvLgtYzRbqqG";
   const activeProviderLabel = config
     ? `${(preferredProvider ?? config.provider).toUpperCase()} · Voice ${activeVoiceId.slice(0, 8)}…`
@@ -182,13 +204,14 @@ export function AssistantPanel() {
       className="modal settings-modal vyom-wide-modal"
       onClick={(e) => e.stopPropagation()}
       role="dialog"
+      aria-modal="true"
       aria-label="VYOM Personal AI Assistant"
     >
       <div className="modal-title">
         <Bot size={16} />
         <span>PERSONAL AI ASSISTANT</span>
         <span className="vyom-meta-inline">{activeProviderLabel} · {health.toUpperCase()}</span>
-        <button className="modal-close" onClick={closePanel} aria-label="Close">
+        <button type="button" className="modal-close" onClick={closePanel} aria-label="Close">
           <X size={14} />
         </button>
       </div>
@@ -251,6 +274,7 @@ export function AssistantPanel() {
             <option value="openai">OpenAI</option>
           </select>
           <button
+            type="button"
             className="action-btn tiny"
             onClick={() => {
               tts.cancel();
@@ -267,7 +291,7 @@ export function AssistantPanel() {
         </div>
       </div>
 
-      <div className="vyom-chat-scroll" ref={scrollRef}>
+      <div className="vyom-chat-scroll" ref={scrollRef} tabIndex={0} role="log" aria-live="polite" aria-label="Assistant messages">
         {turns.length === 0 ? (
           <div className="vyom-empty-state">
             <div className="vyom-empty-title">Personal AI Assistant for calls, message replies, tasks &amp; apps.</div>
@@ -278,6 +302,7 @@ export function AssistantPanel() {
               {QUICK_PROMPTS.map((qp) => (
                 <button
                   key={qp}
+                  type="button"
                   className="vyom-quick-btn"
                   onClick={() => void handleSend(qp)}
                 >
@@ -287,7 +312,7 @@ export function AssistantPanel() {
             </div>
           </div>
         ) : (
-          turns.map((turn) => (
+          turns.map((turn, idx) => (
             <div
               key={turn.id}
               className={`vyom-turn ${turn.role === "user" ? "user" : "assistant"} ${turn.error ? "err" : ""}`}
@@ -295,20 +320,42 @@ export function AssistantPanel() {
               <div className="vyom-turn-head">
                 <span>{turn.role === "user" ? "YOU" : "VYOM"}</span>
                 <span className="vyom-btn-row">
-                  {turn.role === "assistant" && !turn.error && turn.content.trim() && (
+                  {turn.role === "assistant" && turn.error && !streaming && (
                     <button
+                      type="button"
                       className="action-btn tiny"
-                      onClick={() => tts.speak(turn.content, { voiceId: activeVoiceId })}
-                      title={`Speak reply using AI Voice ${activeVoiceId}`}
+                      onClick={() => retryFromTurn(idx)}
+                      title="Retry prompt"
                     >
-                      <Volume2 size={11} /> SPEAK
+                      <RotateCcw size={11} /> RETRY
                     </button>
                   )}
-                  <span>{new Date(turn.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+                  {turn.role === "assistant" && !turn.error && turn.content.trim() && (
+                    <>
+                      <button
+                        type="button"
+                        className="action-btn tiny"
+                        onClick={() => void copyTurn(turn.id, turn.content)}
+                        title="Copy reply"
+                      >
+                        {copiedId === turn.id ? <Check size={11} /> : <Copy size={11} />}
+                        {copiedId === turn.id ? "COPIED" : "COPY"}
+                      </button>
+                      <button
+                        type="button"
+                        className="action-btn tiny"
+                        onClick={() => tts.speak(turn.content, { voiceId: activeVoiceId })}
+                        title={`Speak reply using AI Voice ${activeVoiceId}`}
+                      >
+                        <Volume2 size={11} /> SPEAK
+                      </button>
+                    </>
+                  )}
+                  <span className="tabular-nums">{new Date(turn.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                 </span>
               </div>
               <div className="vyom-turn-body">
-                {turn.content || (streaming && turn.role === "assistant" ? "Streaming…" : "")}
+                {turn.content || (streaming && turn.role === "assistant" ? "Streaming response…" : "")}
               </div>
             </div>
           ))
@@ -329,6 +376,7 @@ export function AssistantPanel() {
               </div>
               <div className="vyom-gate-btns">
                 <button
+                  type="button"
                   className="approval-deny"
                   onClick={() => {
                     resolveAction(item.id, "dismissed");
@@ -338,6 +386,7 @@ export function AssistantPanel() {
                   <X size={12} /> DISMISS
                 </button>
                 <button
+                  type="button"
                   className="approval-grant"
                   onClick={() => {
                     const summary = executeAuthorizedAction(item);
@@ -358,6 +407,7 @@ export function AssistantPanel() {
       <div className="vyom-composer">
         <input
           className="personal-input"
+          aria-label="Prompt VYOM Assistant"
           placeholder="Ask VYOM to screen calls, draft message replies, or open any app…"
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -369,11 +419,12 @@ export function AssistantPanel() {
           }}
         />
         {streaming ? (
-          <button className="glass-btn danger" onClick={stopStreaming}>
+          <button type="button" className="glass-btn danger" onClick={stopStreaming}>
             <Square size={13} /> STOP
           </button>
         ) : (
           <button
+            type="button"
             className="agent-run"
             disabled={!input.trim()}
             onClick={() => void handleSend()}

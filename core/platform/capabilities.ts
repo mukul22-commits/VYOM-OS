@@ -57,12 +57,6 @@ export function probeWebGL(): { webgl: boolean; webgl2: boolean; renderer: strin
     return { webgl: false, webgl2: false, renderer: "ssr", softwareGpu: false };
   }
   try {
-    const forceFallback =
-      typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("fallback2d") === "1";
-    if (forceFallback) {
-      return { webgl: false, webgl2: false, renderer: "fallback2d-forced", softwareGpu: true };
-    }
     const canvas = document.createElement("canvas");
     const gl2 = canvas.getContext("webgl2");
     const gl1 = gl2 ?? canvas.getContext("webgl") ?? canvas.getContext("experimental-webgl");

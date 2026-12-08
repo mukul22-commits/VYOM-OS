@@ -32,6 +32,10 @@ export async function POST(req: Request) {
   if (!session) {
     return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
   }
+  if (!Array.isArray(session.scopes) || !session.scopes.includes("ai")) {
+    auditServer("ai", "scope-denied", { ok: false });
+    return NextResponse.json({ error: "insufficient_scope" }, { status: 403 });
+  }
   const auditKey = session.sub;
   if (!rateLimit.consume(auditKey)) {
     auditServer("ai", "rate-limited", { ok: false });
@@ -46,22 +50,71 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "prompt_too_large" }, { status: 413 });
   }
 
+  if (body.history !== undefined) {
+    if (!Array.isArray(body.history) || body.history.length > 24) {
+      return NextResponse.json({ error: "invalid_history" }, { status: 400 });
+    }
+    for (const h of body.history) {
+      if (
+        !h ||
+        typeof h !== "object" ||
+        (h.role !== "user" && h.role !== "assistant") ||
+        typeof h.content !== "string" ||
+        h.content.length > MAX_PROMPT
+      ) {
+        return NextResponse.json({ error: "invalid_history" }, { status: 400 });
+      }
+    }
+  }
+
+  if (body.sandboxedContext !== undefined) {
+    if (!Array.isArray(body.sandboxedContext) || body.sandboxedContext.length > 8) {
+      return NextResponse.json({ error: "invalid_context" }, { status: 400 });
+    }
+    for (const b of body.sandboxedContext) {
+      if (
+        !b ||
+        typeof b !== "object" ||
+        typeof b.source !== "string" ||
+        b.source.length > 120 ||
+        typeof b.text !== "string" ||
+        b.text.length > 12_000
+      ) {
+        return NextResponse.json({ error: "invalid_context" }, { status: 400 });
+      }
+    }
+  }
+
+  const safeModule =
+    typeof body.module === "string" && /^[a-z0-9_-]{1,40}$/i.test(body.module)
+      ? body.module
+      : undefined;
+  const safeConversationId =
+    typeof body.conversationId === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(body.conversationId)
+      ? body.conversationId
+      : undefined;
+  const safeContext = body.sandboxedContext?.map((b) => ({
+    source: b.source,
+    untrusted: true,
+    text: b.text,
+  }));
+
   const audit: AuditFn = (source, action, opts) => auditServer(source, action, opts);
 
   try {
     const { stream } = await runAI(
       {
         prompt: body.prompt,
-        module: body.module,
-        sandboxedContext: body.sandboxedContext,
+        module: safeModule,
+        sandboxedContext: safeContext,
         history: body.history,
-        conversationId: body.conversationId,
+        conversationId: safeConversationId,
         provider: isProviderId(body.provider) ? body.provider : undefined,
       },
       { auditKey, audit }
     );
 
-    auditServer("ai", "stream-started", { ok: true, detail: body.module ?? "general" });
+    auditServer("ai", "stream-started", { ok: true, detail: safeModule ?? "general" });
 
     return new Response(stream, {
       headers: {

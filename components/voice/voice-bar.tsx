@@ -120,9 +120,11 @@ export function VoiceBar() {
           <span className="voice-status">VYOM</span>
           <div className="voice-text">{lastReply}</div>
           <button
+            type="button"
             className="voice-cancel"
             onClick={() => useVoiceStore.getState().setLastReply(null)}
             title="Dismiss reply"
+            aria-label="Dismiss voice reply"
           >
             ✕
           </button>
@@ -150,18 +152,22 @@ export function VoiceBar() {
           {error && status !== "listening" && <span className="voice-error">{error}</span>}
           {status === "listening" && providerId === "relay" && (
             <button
+              type="button"
               className="glass-btn primary"
               style={{ padding: "4px 10px", fontSize: "10px" }}
               onClick={() => voiceManager.finishListening()}
               title="Finish recording and transcribe"
+              aria-label="Finish recording and transcribe"
             >
               SEND
             </button>
           )}
           <button
+            type="button"
             className="voice-cancel"
             onClick={() => voiceManager.cancel()}
             title="Cancel (stop / cancel)"
+            aria-label="Cancel voice session"
           >
             ✕
           </button>

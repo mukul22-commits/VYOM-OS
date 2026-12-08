@@ -5,6 +5,7 @@
 
 import type { STTCallbacks, STTProvider } from "./types";
 import { pickSupportedAudioMime } from "@/core/platform/capabilities";
+import { vault } from "@/core/security/vault";
 
 function pickRecorderMimeType(): string | undefined {
   return pickSupportedAudioMime() ?? undefined;
@@ -161,7 +162,15 @@ export class RelaySTT implements STTProvider {
     try {
       let res = await fetch("/api/voice/stt", { method: "POST", credentials: "same-origin", body: form });
       if (res.status === 401) {
-        const boot = await fetch("/api/auth/vault-bootstrap", { method: "POST", credentials: "same-origin" }).catch(() => null);
+        const claim = vault.getSessionClaim();
+        const boot = claim
+          ? await fetch("/api/auth/vault-bootstrap", {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ vaultClaim: claim }),
+            }).catch(() => null)
+          : null;
         if (boot?.ok) {
           const retryForm = new FormData();
           retryForm.append("audio", blob, `utterance.${ext}`);

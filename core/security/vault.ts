@@ -67,9 +67,35 @@ function exportKeyBytes(key: CryptoKey): Promise<Uint8Array> {
   return crypto.subtle.exportKey("raw", key).then((b) => new Uint8Array(b));
 }
 
+async function deriveOperatorClaim(passphrase: string): Promise<string> {
+  const material = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(passphrase),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: new TextEncoder().encode("vyom-operator-claim-v1"),
+      iterations: 100_000,
+      hash: "SHA-256",
+    },
+    material,
+    256
+  );
+  return bytesToHex(new Uint8Array(bits));
+}
+
 export class Vault {
   private key: CryptoKey | null = null;
+  private sessionClaim: string | null = null;
   readonly store = new IdbStore(DB_NAME, DB_VERSION, [STORE_KEYS, STORE_DATA]);
+
+  getSessionClaim(): string | null {
+    return this.key ? this.sessionClaim : null;
+  }
 
   get isUnlocked(): boolean {
     return this.key !== null;
@@ -104,6 +130,7 @@ export class Vault {
       salt: bytesToHex(salt),
     });
     this.key = vaultKey;
+    this.sessionClaim = await deriveOperatorClaim(passphrase);
   }
 
   /** Unlock using the recovery passphrase (PBKDF2-derived KEK). */
@@ -124,14 +151,17 @@ export class Vault {
         false,
         ["encrypt", "decrypt"]
       );
+      this.sessionClaim = await deriveOperatorClaim(passphrase);
     } catch {
       this.key = null;
+      this.sessionClaim = null;
       throw new VaultError("invalid secret", "bad_secret");
     }
   }
 
   async lock(): Promise<void> {
     this.key = null;
+    this.sessionClaim = null;
   }
 
   async encrypt(plaintext: string, aad?: string): Promise<VaultBlob> {
@@ -183,6 +213,7 @@ export class Vault {
     await this.store.clear(STORE_DATA);
     await this.store.clear(STORE_KEYS);
     this.key = null;
+    this.sessionClaim = null;
   }
 
   private requireKey(): CryptoKey {

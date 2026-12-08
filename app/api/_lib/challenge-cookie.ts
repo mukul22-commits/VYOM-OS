@@ -12,6 +12,8 @@ const TTL = 5 * 60;
 export async function setChallenge(challenge: unknown, req?: Request): Promise<void> {
   const token = await new SignJWT({ challenge })
     .setProtectedHeader({ alg: "HS256" })
+    .setIssuer("vyom-os")
+    .setAudience("vyom-webauthn-challenge")
     .setExpirationTime(Math.floor(Date.now() / 1000) + TTL)
     .sign(getSessionSecretBytes());
   const store = await cookies();
@@ -33,6 +35,8 @@ export async function getChallenge<T>(): Promise<T | null> {
   try {
     const { payload } = await jwtVerify(token, getSessionSecretBytes(), {
       algorithms: ["HS256"],
+      issuer: "vyom-os",
+      audience: "vyom-webauthn-challenge",
     });
     return (payload as unknown as { challenge: T }).challenge;
   } catch {

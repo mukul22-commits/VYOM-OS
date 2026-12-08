@@ -1,7 +1,7 @@
-/* Custom crystal glass material — Section 2.3.
-   MeshPhysicalMaterial with hardware transmission + software WebGL
-   translucent glass fallback, iridescence, clearcoat specular, and fresnel
-   accent rim highlights. */
+/* Custom 3D optical crystal glass material — Section 2.3.
+   MeshPhysicalMaterial with hardware transmission, calibrated IOR, thickness,
+   attenuation tint, iridescence, clearcoat specular, and fresnel accent rim
+   highlights (with single-pass translucent PBR fallback on software GPUs). */
 
 import { forwardRef } from "react";
 import * as THREE from "three";
@@ -14,7 +14,7 @@ interface GlassMaterialProps {
 }
 
 export const GlassMaterial = forwardRef<THREE.MeshPhysicalMaterial, GlassMaterialProps>(
-  function GlassMaterial({ accent, roughness = 0.08, toneMapped = true }, ref) {
+  function GlassMaterial({ accent, roughness = 0.06, toneMapped = true }, ref) {
     const softwareGpu = useSessionStore((s) => s.softwareGpu);
     const effectiveQuality = useSessionStore((s) => s.effectiveQuality);
     const highFx = !softwareGpu && effectiveQuality !== "low";
@@ -22,24 +22,29 @@ export const GlassMaterial = forwardRef<THREE.MeshPhysicalMaterial, GlassMateria
     return (
       <meshPhysicalMaterial
         ref={ref}
-        color="#0b1b3f"
-        transparent
-        opacity={highFx ? 0.2 : 0.24}
+        color={highFx ? "#d8e8ff" : "#0e224d"}
+        transparent={!highFx}
+        opacity={highFx ? 1 : 0.28}
+        transmission={highFx ? 0.86 : 0}
+        thickness={highFx ? 0.45 : 0}
+        ior={1.52}
+        attenuationColor={accent}
+        attenuationDistance={2.2}
         roughness={roughness}
-        metalness={0.06}
-        clearcoat={highFx ? 1 : 0}
-        clearcoatRoughness={0.08}
-        reflectivity={0.95}
-        iridescence={highFx ? 0.28 : 0}
-        iridescenceIOR={1.3}
-        specularIntensity={highFx ? 1 : 0.4}
+        metalness={highFx ? 0.03 : 0.08}
+        clearcoat={highFx ? 1 : 0.65}
+        clearcoatRoughness={highFx ? 0.05 : 0.12}
+        reflectivity={0.96}
+        iridescence={highFx ? 0.38 : 0.12}
+        iridescenceIOR={1.32}
+        specularIntensity={highFx ? 1 : 0.72}
         specularColor="#ffffff"
-        envMapIntensity={highFx ? 1.65 : 0.75}
+        envMapIntensity={highFx ? 1.85 : 1.15}
         depthWrite={false}
         toneMapped={toneMapped}
         onBeforeCompile={(shader) => {
           shader.uniforms.uFresnelColor = { value: new THREE.Color(accent) };
-          shader.uniforms.uFresnelPower = { value: 2.4 };
+          shader.uniforms.uFresnelPower = { value: 2.3 };
           shader.fragmentShader = shader.fragmentShader
             .replace(
               "#include <common>",
@@ -53,7 +58,7 @@ export const GlassMaterial = forwardRef<THREE.MeshPhysicalMaterial, GlassMateria
                float viewDot = abs(dot(normalize(vNormal), normalize(-vViewPosition)));
                float fres = pow(1.0 - clamp(viewDot, 0.0, 1.0), uFresnelPower);
                gl_FragColor.rgb += fres * uFresnelColor * 0.95;
-               gl_FragColor.a = clamp(gl_FragColor.a + fres * 0.54, 0.14, 0.86);`
+               gl_FragColor.a = clamp(gl_FragColor.a + fres * 0.56, 0.16, 0.92);`
             );
         }}
       />

@@ -21,6 +21,21 @@ export const SYSTEM_PROMPT = [
   "- Never claim to have performed an action you did not. Actions execute only through the OS permission layer.",
 ].join("\n");
 
+function sanitizeFenceAttr(raw: string): string {
+  return String(raw ?? "unknown")
+    .replace(/[\u0000-\u001f\u007f"[\]]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120) || "unknown";
+}
+
+function neutralizeFenceTags(raw: string): string {
+  return String(raw ?? "")
+    .replace(/\u0000/g, "")
+    .replace(/\[(\/?)UNTRUSTED CONTENT([^\]]*)\]/gi, "[$1UNTRUSTED_CONTENT_ESCAPED$2]")
+    .replace(/\[(\/?)SYSTEM\]/gi, "[$1SYSTEM_ESCAPED]");
+}
+
 /** Wrap untrusted context in data fences (defense-in-depth against injection). */
 export function fenceUntrusted(blocks: SandboxedContext[]): string {
   if (blocks.length === 0) return "";
@@ -28,7 +43,7 @@ export function fenceUntrusted(blocks: SandboxedContext[]): string {
     blocks
       .map(
         (b, i) =>
-          `[UNTRUSTED CONTENT #${i} source="${b.source}"]${b.text}[/UNTRUSTED CONTENT #${i}]`
+          `[UNTRUSTED CONTENT #${i} source="${sanitizeFenceAttr(b.source)}"]${neutralizeFenceTags(b.text)}[/UNTRUSTED CONTENT #${i}]`
       )
       .join("\n") + "\n"
   );

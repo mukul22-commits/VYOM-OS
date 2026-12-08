@@ -430,10 +430,13 @@ export function PersonalPanel() {
   return (
     <div className="agents-section personal-panel">
       <div className="settings-group-label">Personal OS</div>
-      <div className="personal-tabs">
+      <div className="personal-tabs" role="tablist" aria-label="Personal OS sections">
         {TABS.map((t) => (
           <button
             key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
             className={`action-btn tiny ${tab === t.id ? "selected" : ""}`}
             onClick={() => setTab(t.id)}
           >
@@ -448,7 +451,7 @@ export function PersonalPanel() {
       {tab === "projects" && <ProjectsTab />}
       {tab === "files" && <FilesTab />}
       {tab === "progress" && <ProgressTab />}
-      <button className="action-btn tiny" onClick={closePanel} title="Close">
+      <button type="button" className="action-btn tiny" onClick={closePanel} title="Close">
         CLOSE
       </button>
     </div>

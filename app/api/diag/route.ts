@@ -7,13 +7,18 @@ import { clientBucket } from "../_lib/client-ip";
 import { verifySameOrigin } from "../_lib/origin";
 import { hydrateServerEnv } from "../_lib/server-env";
 import { getPublicAiConfig } from "@/core/ai/config";
+import {
+  collectServerDiagnostics,
+  getPhoneReachabilityHints,
+} from "@/core/diagnostics/metrics";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const diagRateLimit = getRateLimitProvider(60_000, 120);
+const diagRateLimit = getRateLimitProvider(60_000, 180);
 
-/** GET /api/diag — lightweight latency & backend service readiness probe (no secrets). */
+/** GET /api/diag — lightweight latency probe, phone reachability hints, and
+ *  optional detailed CPU/memory/process telemetry (?details=1). */
 export async function GET(req: Request) {
   if (!diagRateLimit.consume(clientBucket(req)).allowed) {
     return NextResponse.json({ error: "rate_limited" }, { status: 429 });
@@ -24,6 +29,23 @@ export async function GET(req: Request) {
   const aiCfg = getPublicAiConfig();
   const aiConfigured = aiCfg.providers.gemini.configured || aiCfg.providers.openai.configured;
   const integrityReady = existsSync(join(process.cwd(), "public", "manifest.json"));
+  const authMode: "authenticated" | "guest" = session ? "authenticated" : "guest";
+
+  let wantDetails = false;
+  try {
+    const url = new URL(req.url);
+    wantDetails = url.searchParams.get("details") === "1";
+  } catch {
+    wantDetails = false;
+  }
+
+  const host = req.headers.get("host") ?? "";
+  const isLocalHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host);
+  const rawHints = getPhoneReachabilityHints();
+  const phoneHints = {
+    sharedOrigin: rawHints.sharedOrigin,
+    lanOrigins: isLocalHost ? rawHints.lanOrigins : [],
+  };
 
   return NextResponse.json(
     {
@@ -34,8 +56,18 @@ export async function GET(req: Request) {
         core: "ok",
         integrity: integrityReady ? "ok" : "degraded",
         ai: aiConfigured ? "ok" : "unconfigured",
-        auth: session ? "authenticated" : "guest",
+        auth: authMode,
       },
+      phoneHints,
+      ...(wantDetails
+        ? {
+            diagnostics: collectServerDiagnostics({
+              aiConfigured,
+              integrityReady,
+              authMode,
+            }),
+          }
+        : {}),
     },
     {
       headers: {

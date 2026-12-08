@@ -15,6 +15,7 @@ export interface DashboardVisibility {
   // Essential basics
   showSystemChip: boolean;
   showLatencyChip: boolean;
+  showBatteryChip: boolean;
   // Communication & Personal
   dockPersonal: boolean;
   dockMemory: boolean;
@@ -33,6 +34,7 @@ export interface DashboardVisibility {
   telemetryFpsGpu: boolean;
   telemetryLog: boolean;
   telemetryGestureVoice: boolean;
+  dockDiagnostics: boolean;
   // Security & Cyber Defense
   dockSecurity: boolean;
   dockCyber: boolean;
@@ -47,6 +49,7 @@ export type DashboardFlag = keyof DashboardVisibility;
 export const DEFAULT_DASHBOARD_VISIBILITY: DashboardVisibility = {
   showSystemChip: true,
   showLatencyChip: true,
+  showBatteryChip: true,
   dockPersonal: false,
   dockMemory: false,
   chipCommsAlert: false,
@@ -62,6 +65,7 @@ export const DEFAULT_DASHBOARD_VISIBILITY: DashboardVisibility = {
   telemetryFpsGpu: false,
   telemetryLog: false,
   telemetryGestureVoice: false,
+  dockDiagnostics: false,
   dockSecurity: false,
   dockCyber: false,
   dockSoc: false,
@@ -111,6 +115,8 @@ export const DASHBOARD_GROUPS: DashboardCheckboxGroup[] = [
     items: [
       { key: "showSystemChip", label: "SYS · System Ready Chip", work: "Compact top-left READY / LOCKED status indicator" },
       { key: "showLatencyChip", label: "NET · Backend Latency Chip", work: "Shows real-time backend connection speed & service RTT" },
+      { key: "showBatteryChip", label: "BAT · Hardware Battery Chip", work: "Reads device Battery Status API & displays power health %" },
+      { key: "dockDiagnostics", label: "DIAG · System Diagnostics", work: "Dock button for CPU, memory & background process health" },
       { key: "telemetryFpsGpu", label: "FPS, Tracking & GPU Chips", work: "Shows live FPS, hand tracker state & WebGL renderer" },
       { key: "telemetryLog", label: "Rolling System Audit Log", work: "Shows live bottom-left kernel & module activity stream" },
       { key: "telemetryGestureVoice", label: "Gesture, Voice & AI Status Chips", work: "Shows active gesture confidence, STT state & AI status" },

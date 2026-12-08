@@ -22,6 +22,21 @@ export interface ProposedAction {
   index: number;
 }
 
+function safeParseActionJson(raw: string): Record<string, unknown> | null {
+  try {
+    const obj = JSON.parse(raw, (key, value) => {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        return undefined;
+      }
+      return value;
+    }) as unknown;
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+    return obj as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 /** Extract every ACTION line from a chunk of model output (stream-safe: each
  *  invocation scans the accumulated text). Returns the actions found. */
 export function extractActions(text: string): ProposedAction[] {
@@ -32,13 +47,18 @@ export function extractActions(text: string): ProposedAction[] {
     const line = m[0];
     const raw = m[1];
     let parsed: ParsedCommand | null = null;
-    try {
-      const obj = JSON.parse(raw) as Record<string, unknown>;
-      if (typeof obj.type === "string") {
-        parsed = { type: obj.type as CommandType, module: typeof obj.module === "string" ? obj.module : undefined, payload: typeof obj.args === "object" && obj.args !== null ? (obj.args as Record<string, unknown>) : undefined };
-      }
-    } catch {
-      parsed = null;
+    const obj = safeParseActionJson(raw);
+    if (obj && typeof obj.type === "string") {
+      const cmdType = obj.type as CommandType;
+      const safeModule =
+        typeof obj.module === "string" && /^[a-z0-9_-]{1,40}$/i.test(obj.module)
+          ? obj.module
+          : undefined;
+      const safePayload =
+        typeof obj.args === "object" && obj.args !== null && !Array.isArray(obj.args)
+          ? ({ ...(obj.args as Record<string, unknown>) })
+          : undefined;
+      parsed = { type: cmdType, module: safeModule, payload: safePayload };
     }
     const verdict = parsed
       ? validateAIRequest(parsed)

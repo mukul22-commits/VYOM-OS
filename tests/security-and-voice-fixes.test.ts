@@ -131,8 +131,9 @@ describe("AI voice ID and minimal Home dashboard configuration", () => {
   it("keeps Home dashboard minimal by default and groups optional controls into checkboxes", () => {
     expect(DEFAULT_DASHBOARD_VISIBILITY.showSystemChip).toBe(true);
     expect(DEFAULT_DASHBOARD_VISIBILITY.showLatencyChip).toBe(true);
+    expect(DEFAULT_DASHBOARD_VISIBILITY.showBatteryChip).toBe(true);
     for (const [k, v] of Object.entries(DEFAULT_DASHBOARD_VISIBILITY)) {
-      if (k !== "showSystemChip" && k !== "showLatencyChip") {
+      if (k !== "showSystemChip" && k !== "showLatencyChip" && k !== "showBatteryChip") {
         expect(v).toBe(false);
       }
     }

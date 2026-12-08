@@ -28,6 +28,7 @@ import { XrPanel } from "@/modules/xr/xr-panel";
 import { EnterprisePanel } from "@/modules/enterprise/enterprise-panel";
 import { AutonomyPanel } from "@/modules/autonomy/autonomy-panel";
 import { SecurityPanel } from "@/modules/security/security-panel";
+import { DiagnosticsPanel } from "@/components/diagnostics/diagnostics-panel";
 import { PhoneAccessPanel } from "@/components/mobile/phone-access-panel";
 
 export function Overlays() {
@@ -63,6 +64,26 @@ export function Overlays() {
       if (e.key === "Escape") {
         e.stopPropagation();
         closePanel();
+        return;
+      }
+      if (e.key === "Tab") {
+        const root = overlayRef.current;
+        if (!root) return;
+        const nodes = Array.from(
+          root.querySelectorAll<HTMLElement>(
+            "input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])"
+          )
+        ).filter((el) => el.offsetParent !== null);
+        if (nodes.length === 0) return;
+        const first = nodes[0];
+        const last = nodes[nodes.length - 1];
+        if (e.shiftKey && (document.activeElement === first || !root.contains(document.activeElement))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -103,6 +124,7 @@ export function Overlays() {
       {panel === "enterprise" && <EnterprisePanel />}
       {panel === "autonomy" && <AutonomyPanel />}
       {panel === "security" && <SecurityPanel />}
+      {panel === "diagnostics" && <DiagnosticsPanel />}
       {panel === "phone" && <PhoneAccessPanel />}
     </div>
   );

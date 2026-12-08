@@ -91,9 +91,9 @@ test.describe("VYOM-OS Cross-Device, Accessibility, Security & Compatibility QA"
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Home Dashboard Checkboxes by Work" })).toBeHidden();
 
-    // Open Launcher (all 16 glass cards)
+    // Open Launcher (all 17 glass cards)
     await page.getByRole("button", { name: /Open All Applications and Glass Cards/i }).click();
-    await expect(page.getByText("ALL APPLICATIONS (16)")).toBeVisible();
+    await expect(page.getByText("ALL APPLICATIONS (17)")).toBeVisible();
     await assertNoSeriousA11yViolations(page, "All Applications Launcher");
     await page.keyboard.press("Escape");
 
@@ -120,25 +120,47 @@ test.describe("VYOM-OS Cross-Device, Accessibility, Security & Compatibility QA"
     expect(pageErrors).toEqual([]);
   });
 
-  test("activates accessible 2D Spatial Card Deck fallback when WebGL is unavailable (?fallback2d=1)", async ({ page }) => {
+  test("renders 3D glass WebGL canvas, hardware BAT HUD popover, and System Diagnostics FPS & GPU gauges", async ({ page }) => {
     const pageErrors: string[] = [];
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
-    await bootThroughVault(page, "/os?fallback2d=1");
+    await page.addInitScript(() => {
+      (navigator as Navigator & { getBattery?: () => Promise<unknown> }).getBattery = async () => ({
+        charging: true,
+        chargingTime: 1200,
+        dischargingTime: Infinity,
+        level: 0.84,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      });
+    });
 
-    const deck = page.getByTestId("spatial-fallback-deck");
-    await expect(deck).toBeVisible();
-    await assertNoHorizontalOverflow(page);
-    await assertNoSeriousA11yViolations(page, "2D Spatial Fallback Deck");
+    await bootThroughVault(page, "/os");
 
-    // Navigate cards & open active card panel
-    const nextBtn = page.getByRole("button", { name: "Next glass card" });
-    await nextBtn.click();
-    const pills = page.locator(".spatial-fallback-pill");
-    await expect(pills).toHaveCount(16);
+    // Verify 3D WebGL canvas is mounted directly (no 2D fallback deck)
+    await expect(page.locator("canvas").first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("spatial-fallback-deck")).toHaveCount(0);
 
-    await deck.getByRole("button", { name: /^OPEN /i }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    // Inspect BAT HUD chip and open Hardware Battery Health popover
+    const batChip = page.getByRole("button", { name: /^BAT /i });
+    await expect(batChip).toBeVisible();
+    await expect(batChip).toContainText("100% · CHG");
+    await batChip.click();
+    const batPopover = page.getByRole("region", { name: "Hardware Battery Health" });
+    await expect(batPopover).toBeVisible();
+    await expect(batPopover).toContainText("84%");
+    await assertNoSeriousA11yViolations(page, "Battery HUD Popover");
+
+    // Transition from Battery popover -> System Diagnostics & inspect radial WebGL gauges
+    await page.getByRole("region", { name: "Hardware Battery Health" }).getByRole("button", { name: "DIAGNOSTICS" }).click();
+    const diagDialog = page.getByRole("dialog", { name: "System Diagnostics" });
+    await expect(diagDialog).toBeVisible();
+    await expect(diagDialog.getByRole("group", { name: "Frame Rate" })).toBeVisible();
+    await expect(diagDialog.getByRole("group", { name: "GPU Memory Pressure" })).toBeVisible();
+    await expect(diagDialog.getByRole("region", { name: "Hardware Battery Monitor" })).toBeVisible();
+    await assertNoSeriousA11yViolations(page, "System Diagnostics Panel");
+    await page.keyboard.press("Escape");
+
     expect(pageErrors).toEqual([]);
   });
 
@@ -193,6 +215,15 @@ test.describe("VYOM-OS Cross-Device, Accessibility, Security & Compatibility QA"
       const dockBox = await page.getByRole("navigation", { name: "VYOM OS Dock" }).boundingBox();
       expect(dockBox, `${vp.label} dock missing`).not.toBeNull();
       expect(dockBox!.y + dockBox!.height).toBeLessThanOrEqual(vp.height + 2);
+
+      // Verify top-left status chips do not overlap top-right clock on narrow viewports (e.g., 320x568)
+      const tlBox = await page.locator(".hud-tl").boundingBox();
+      const trBox = await page.locator(".hud-tr").boundingBox();
+      if (tlBox && trBox) {
+        const horizOverlap = tlBox.x < trBox.x + trBox.width && tlBox.x + tlBox.width > trBox.x;
+        const vertOverlap = tlBox.y < trBox.y + trBox.height && tlBox.y + tlBox.height > trBox.y;
+        expect(horizOverlap && vertOverlap, `${vp.label} top HUD overlap`).toBe(false);
+      }
     }
 
     // Open Assistant modal on shortest landscape viewport & verify composer stays accessible
