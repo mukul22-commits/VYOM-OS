@@ -59,7 +59,7 @@ export default function nextConfig(phase: string): NextConfig {
         "./playwright-report/**/*",
         "./.playwright-cli/**/*",
         "./node_modules/typescript/**/*",
-        "./node_modules/@swc/**/*",
+        "./node_modules/@swc/core*/**/*",
         "./node_modules/@img/**/*",
         "./node_modules/sharp/**/*",
         "./node_modules/caniuse-lite/**/*",

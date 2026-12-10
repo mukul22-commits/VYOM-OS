@@ -9,12 +9,6 @@ import {
   snapshotFromBatteryManager,
 } from "@/core/platform/battery";
 import { useDiagnosticsStore } from "@/stores/diagnostics";
-import {
-  formatDurationSec,
-  readBatteryState,
-  snapshotFromBatteryManager,
-} from "@/core/platform/battery";
-import { useDiagnosticsStore } from "@/stores/diagnostics";
 
 describe("System Diagnostics & Phone Access resolution", () => {
   it("serves detailed sanitized CPU, memory, and process health via /api/diag?details=1", async () => {
