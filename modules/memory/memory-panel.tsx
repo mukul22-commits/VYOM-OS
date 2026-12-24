@@ -1,12 +1,12 @@
 "use client";
 
-/* Memory panel — inspect, approve, edit, delete, disable and export long-term
-   memory. Pending (conversation-derived) entries are listed first so the user
-   always has explicit control over what becomes permanent. */
+/* Memory panel — inspect, filter, approve, inline-edit, delete, disable and
+   export long-term memory. Pending (conversation-derived) entries are listed
+   first so the user always has explicit control over what becomes permanent. */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMemoryStore } from "@/stores/memory";
-import { memoryOS } from "@/core/memory";
+import { memoryOS, type MemoryEntry } from "@/core/memory";
 import { audit } from "@/core/security/audit-log";
 import { useShellStore } from "@/stores/shell";
 
@@ -28,7 +28,12 @@ export function MemoryPanel() {
   const deleteEntry = useMemoryStore((s) => s.deleteEntry);
   const setEnabled = useMemoryStore((s) => s.setEnabled);
   const closePanel = useShellStore((s) => s.closePanel);
+
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editSummary, setEditSummary] = useState("");
+  const [editContent, setEditContent] = useState("");
+  const [kindFilter, setKindFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<string[]>([]);
 
@@ -36,11 +41,40 @@ export function MemoryPanel() {
     void refresh();
   }, [refresh]);
 
-  const pending = entries.filter((e) => !e.approved);
-  const stored = entries.filter((e) => e.approved);
+  const kinds = useMemo(() => {
+    const unique = Array.from(new Set(entries.map((e) => e.kind))).sort();
+    return ["all", ...unique];
+  }, [entries]);
+
+  const filtered = useMemo(() => {
+    if (kindFilter === "all") return entries;
+    return entries.filter((e) => e.kind === kindFilter);
+  }, [entries, kindFilter]);
+
+  const pending = filtered.filter((e) => !e.approved);
+  const stored = filtered.filter((e) => e.approved);
+
+  const startEdit = (e: MemoryEntry) => {
+    setEditingId(e.id);
+    setEditSummary(e.summary ?? "");
+    setEditContent(e.content);
+  };
+
+  const saveEdit = async (id: string) => {
+    await memoryOS.edit(id, {
+      summary: editSummary.trim() || undefined,
+      content: editContent.trim(),
+    });
+    audit("memory", "ui:edit", { ok: true, detail: id });
+    setEditingId(null);
+    await refresh();
+  };
 
   const runQuery = async () => {
-    const result = await memoryOS.retrieve(query, { permitted: settings?.enabled ?? true });
+    const result = await memoryOS.retrieve(query, {
+      permitted: settings?.enabled ?? true,
+      ...(kindFilter !== "all" ? { kind: kindFilter as MemoryEntry["kind"] } : {}),
+    });
     setResults(
       result.results.length === 0
         ? [result.reason ?? "No matching memory."]
@@ -75,6 +109,23 @@ export function MemoryPanel() {
           {settings?.enabled ? "MEMORY ON" : "MEMORY OFF"}
         </button>
       </div>
+
+      {kinds.length > 1 && (
+        <div className="diag-filter-group" role="tablist" aria-label="Filter memory by kind" style={{ marginBottom: 6 }}>
+          {kinds.map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={kindFilter === k}
+              className={`action-btn tiny ${kindFilter === k ? "selected" : ""}`}
+              onClick={() => setKindFilter(k)}
+            >
+              {k.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      )}
 
       {results.length > 0 && (
         <div className="personal-card">
@@ -144,26 +195,59 @@ export function MemoryPanel() {
             {e.kind} <span className="personal-row-meta dim">{e.source.ref}</span>
             <span className="personal-row-meta dim"> · {Math.round(e.confidence * 100)}% · {e.encrypted ? "encrypted" : "local"}</span>
           </div>
-          <div className="personal-line">{e.summary ?? e.content.slice(0, 160)}</div>
-          {confirmId === e.id ? (
-            <div className="personal-input-row">
-              <button className="approval-deny" onClick={() => setConfirmId(null)}>
-                KEEP
-              </button>
-              <button
-                className="approval-grant"
-                onClick={() => {
-                  void deleteEntry(e.id);
-                  setConfirmId(null);
-                }}
-              >
-                DELETE
-              </button>
+          {editingId === e.id ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 4 }}>
+              <input
+                className="personal-input"
+                aria-label="Edit memory summary"
+                placeholder="Summary (optional)"
+                value={editSummary}
+                onChange={(e) => setEditSummary(e.target.value)}
+              />
+              <textarea
+                className="personal-input soc-log-input"
+                aria-label="Edit memory content"
+                value={editContent}
+                onChange={(e) => setEditContent(e.target.value)}
+              />
+              <div className="personal-input-row">
+                <button type="button" className="approval-grant" onClick={() => void saveEdit(e.id)}>
+                  SAVE
+                </button>
+                <button type="button" className="action-btn tiny" onClick={() => setEditingId(null)}>
+                  CANCEL
+                </button>
+              </div>
             </div>
           ) : (
-            <button className="approval-deny" onClick={() => setConfirmId(e.id)}>
-              DELETE?
-            </button>
+            <>
+              <div className="personal-line">{e.summary ?? e.content.slice(0, 160)}</div>
+              {confirmId === e.id ? (
+                <div className="personal-input-row">
+                  <button className="approval-deny" onClick={() => setConfirmId(null)}>
+                    KEEP
+                  </button>
+                  <button
+                    className="approval-grant"
+                    onClick={() => {
+                      void deleteEntry(e.id);
+                      setConfirmId(null);
+                    }}
+                  >
+                    DELETE
+                  </button>
+                </div>
+              ) : (
+                <div className="personal-input-row">
+                  <button type="button" className="action-btn tiny" onClick={() => startEdit(e)}>
+                    EDIT
+                  </button>
+                  <button className="approval-deny" onClick={() => setConfirmId(e.id)}>
+                    DELETE?
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       ))}

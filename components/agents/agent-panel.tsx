@@ -13,6 +13,7 @@ import { useAgentOSStore } from "@/core/agents/store";
 import { useShellStore } from "@/stores/shell";
 import { audit } from "@/core/security/audit-log";
 import type { AgentConfig, AgentStatus, TaskResult } from "@/core/agents/types";
+import type { OrchestrationReport } from "@/core/agents/orchestrator";
 
 const STATUS_TONE: Record<AgentStatus, string> = {
   queued: "",
@@ -212,17 +213,108 @@ function Timeline() {
   );
 }
 
+function OrchestratorSection() {
+  const [goal, setGoal] = useState("");
+  const [running, setRunning] = useState(false);
+  const [report, setReport] = useState<OrchestrationReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const specialists = agentOS.specialists();
+
+  const run = async () => {
+    if (!goal.trim() || running) return;
+    setRunning(true);
+    setError(null);
+    try {
+      const next = await agentOS.orchestrate(goal.trim());
+      setReport(next);
+      setGoal("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <div className="agents-section personal-card" style={{ marginBottom: 10 }}>
+      <div className="settings-group-label">Multi-Agent Orchestrator ({specialists.length} Specialists)</div>
+      <div className="personal-line dim">
+        {specialists.map((s) => s.name.replace(" Specialist", "")).join(" · ")} — routes every tool call through the
+        core approval &amp; policy boundary.
+      </div>
+      <div className="agent-submit" style={{ marginTop: 6 }}>
+        <input
+          className="agent-goal"
+          placeholder="High-level goal (e.g. research and audit system metrics)…"
+          value={goal}
+          onChange={(e) => setGoal(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void run();
+          }}
+        />
+        <button className="agent-run" disabled={running || !goal.trim()} onClick={() => void run()}>
+          {running ? "RUNNING…" : "ORCHESTRATE"}
+        </button>
+        <button
+          type="button"
+          className="approval-deny"
+          onClick={() => agentOS.cancelAllTasks()}
+          title="Emergency stop all running agents and orchestration"
+        >
+          STOP ALL
+        </button>
+      </div>
+      {error && <div className="agent-error">{error}</div>}
+      {report && (
+        <div className="timeline-steps" style={{ marginTop: 6 }}>
+          <div className="personal-line dim tabular-nums">
+            Run {report.status.toUpperCase()} · {report.steps.length} specialist step(s) ·{" "}
+            {report.endedAt - report.startedAt}ms
+          </div>
+          {report.steps.map((st) => (
+            <div key={st.agentId} className={`timeline-step ${st.verified ? "" : "err"}`}>
+              <span>{st.agentName}</span>
+              <span>{st.verified ? "VERIFIED" : st.status.toUpperCase()}</span>
+              <span>{st.verificationNote}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AgentPanel() {
   const closePanel = useShellStore((s) => s.closePanel);
   const agents = agentOS.agents();
+  const activeCount = useAgentOSStore((s) =>
+    Object.values(s.sessions).filter(
+      (x) =>
+        x.status === "queued" ||
+        x.status === "planning" ||
+        x.status === "running" ||
+        x.status.startsWith("awaiting")
+    ).length
+  );
   return (
     <div className="modal settings-modal agents-modal" onClick={(e) => e.stopPropagation()}>
-      <div className="modal-title">
-        AGENTS
+      <div className="modal-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span>AGENTS</span>
+        {activeCount > 0 && (
+          <button
+            type="button"
+            className="approval-deny"
+            style={{ marginLeft: "auto" }}
+            onClick={() => agentOS.cancelAllTasks()}
+          >
+            EMERGENCY STOP ({activeCount})
+          </button>
+        )}
         <button className="modal-close" onClick={closePanel} aria-label="Close">
           ×
         </button>
       </div>
+      <OrchestratorSection />
       {agents.map((a) => (
         <AgentCard key={a.id} agent={a} />
       ))}

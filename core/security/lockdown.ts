@@ -81,8 +81,9 @@ export function enterLockdown(reasonIn: string, actor: string): void {
  */
 export function requestHumanOverride(token: string, actor: string): boolean {
   if (state !== "locked") return false;
-  const expected = overrideToken ?? process.env.VYOM_LOCKDOWN_OVERRIDE_TOKEN ?? "HUMAN-OVERRIDE";
-  if (token !== expected) {
+  const configured = overrideToken ?? process.env.VYOM_LOCKDOWN_OVERRIDE_TOKEN;
+  const expected = configured ?? (process.env.VERCEL === "1" ? null : "HUMAN-OVERRIDE");
+  if (!expected || token !== expected) {
     audit("security", "lockdown:override-denied", { ok: false, severity: "critical", detail: String(actor) });
     return false;
   }

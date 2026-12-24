@@ -21,6 +21,7 @@ import { useBatteryStore } from "@/stores/battery";
 import { formatDurationSec } from "@/core/platform/battery";
 import { MODULES } from "@/modules/registry";
 import { PrivacyIndicator } from "@/components/privacy/privacy-indicator";
+import { FloatingCompanion } from "@/components/companion/floating-companion";
 
 function formatGpuLabel(raw: string | null | undefined): string {
   if (!raw) return "—";
@@ -704,6 +705,7 @@ export function Hud() {
           </button>
         </nav>
       </div>
+      <FloatingCompanion />
     </>
   );
 }

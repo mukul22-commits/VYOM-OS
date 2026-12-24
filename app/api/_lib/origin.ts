@@ -15,6 +15,9 @@ export function getSessionSecretBytes(): Uint8Array {
   if (configured && configured.length >= MIN_SECRET_BYTES) {
     return new TextEncoder().encode(configured);
   }
+  if (process.env.VERCEL === "1") {
+    throw new Error("VYOM_SESSION_SECRET (>= 32 chars) is required in Vercel deployments.");
+  }
   const g = globalThis as Record<string, unknown>;
   let cached = g[GLOBAL_SECRET_KEY];
   if (!(cached instanceof Uint8Array) || cached.length < MIN_SECRET_BYTES) {

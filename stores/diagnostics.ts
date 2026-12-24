@@ -19,8 +19,22 @@ import { useSettingsStore } from "@/stores/settings";
 import { useLocationStore } from "@/stores/location";
 import { useVoiceStore } from "@/core/voice/store";
 import { useBatteryStore } from "@/stores/battery";
+import { readAuditLog, type AuditEntry, type Severity } from "@/core/security/audit-log";
+import { vault } from "@/core/security/vault";
 
 const HISTORY_LIMIT = 24;
+const MAX_LOG_ENTRIES = 200;
+
+export interface SystemLogEntry {
+  id: string;
+  ts: number;
+  severity: Severity;
+  source: string;
+  action: string;
+  ok: boolean;
+  detail?: string;
+  scope: "client" | "server";
+}
 
 interface DiagnosticsState {
   loading: boolean;
@@ -35,9 +49,19 @@ interface DiagnosticsState {
   gpuPressureHistory: number[];
   lastUpdatedAt: number | null;
   livePolling: boolean;
+  clientLogs: SystemLogEntry[];
+  serverLogs: SystemLogEntry[];
+  logsLoading: boolean;
+  logsError: string | null;
+  logsAuthRequired: boolean;
+  logsLastUpdatedAt: number | null;
   setLivePolling: (enabled: boolean) => void;
   refreshNow: () => Promise<void>;
   startPolling: (intervalMs?: number) => () => void;
+  fetchLogs: (limit?: number) => Promise<void>;
+  appendClientLog: (entry: AuditEntry) => void;
+  clearClientLogs: () => void;
+  startLogStream: () => () => void;
 }
 
 function readClientSnapshot(): {
@@ -184,6 +208,25 @@ function readClientSnapshot(): {
 }
 
 let inFlightDiag: Promise<void> | null = null;
+let inFlightLogs: Promise<void> | null = null;
+let logSeq = 0;
+
+function logFingerprint(e: { ts: number; source: string; action: string; detail?: string }): string {
+  return `${e.ts}|${e.source}|${e.action}|${e.detail ?? ""}`;
+}
+
+function toClientLogEntry(entry: AuditEntry): SystemLogEntry {
+  return {
+    id: `cli-${entry.ts}-${++logSeq}`,
+    ts: entry.ts,
+    severity: entry.severity,
+    source: entry.source,
+    action: entry.action,
+    ok: entry.ok,
+    ...(entry.detail ? { detail: entry.detail } : {}),
+    scope: "client",
+  };
+}
 
 export const useDiagnosticsStore = create<DiagnosticsState>((set, get) => ({
   loading: false,
@@ -206,8 +249,117 @@ export const useDiagnosticsStore = create<DiagnosticsState>((set, get) => ({
   gpuPressureHistory: [],
   lastUpdatedAt: null,
   livePolling: true,
+  clientLogs: [],
+  serverLogs: [],
+  logsLoading: false,
+  logsError: null,
+  logsAuthRequired: false,
+  logsLastUpdatedAt: null,
 
   setLivePolling: (livePolling) => set({ livePolling }),
+
+  appendClientLog: (entry) => {
+    const fp = logFingerprint(entry);
+    set((s) => {
+      if (s.clientLogs.some((item) => logFingerprint(item) === fp)) {
+        return s;
+      }
+      const next = [...s.clientLogs, toClientLogEntry(entry)].slice(-MAX_LOG_ENTRIES);
+      return { clientLogs: next };
+    });
+  },
+
+  clearClientLogs: () => set({ clientLogs: [] }),
+
+  fetchLogs: async (limit = 100) => {
+    if (inFlightLogs) return inFlightLogs;
+    const bounded = Math.max(1, Math.min(MAX_LOG_ENTRIES, Math.floor(limit)));
+    set({ logsLoading: true, logsError: null });
+
+    inFlightLogs = (async () => {
+      try {
+        const res = await fetch(`/api/diag/logs?limit=${bounded}`, {
+          method: "GET",
+          cache: "no-store",
+          credentials: "same-origin",
+        });
+        if (res.status === 401) {
+          set({
+            logsLoading: false,
+            logsAuthRequired: true,
+            logsError: null,
+            serverLogs: [],
+            logsLastUpdatedAt: Date.now(),
+          });
+          return;
+        }
+        if (!res.ok) {
+          throw new Error(`Logs endpoint returned HTTP ${res.status}`);
+        }
+        const payload = (await res.json()) as { logs?: SystemLogEntry[] };
+        const serverLogs = Array.isArray(payload.logs) ? payload.logs.slice(-MAX_LOG_ENTRIES) : [];
+        set({
+          logsLoading: false,
+          logsAuthRequired: false,
+          logsError: null,
+          serverLogs,
+          logsLastUpdatedAt: Date.now(),
+        });
+      } catch (err) {
+        set({
+          logsLoading: false,
+          logsError: err instanceof Error ? err.message : "Failed to load server logs",
+        });
+      } finally {
+        inFlightLogs = null;
+      }
+    })();
+
+    return inFlightLogs;
+  },
+
+  startLogStream: () => {
+    if (vault.isUnlocked) {
+      void readAuditLog()
+        .then((entries) => {
+          if (!entries.length) return;
+          set((s) => {
+            const seen = new Set(s.clientLogs.map(logFingerprint));
+            const hydrated: SystemLogEntry[] = [];
+            for (const entry of entries.slice(-MAX_LOG_ENTRIES)) {
+              const fp = logFingerprint(entry);
+              if (seen.has(fp)) continue;
+              seen.add(fp);
+              hydrated.push(toClientLogEntry(entry));
+            }
+            if (!hydrated.length) return s;
+            const merged = [...hydrated, ...s.clientLogs]
+              .sort((a, b) => a.ts - b.ts)
+              .slice(-MAX_LOG_ENTRIES);
+            return { clientLogs: merged };
+          });
+        })
+        .catch(() => undefined);
+    }
+
+    void get().fetchLogs();
+
+    const onAuditEvent = (event: Event) => {
+      const detail = (event as CustomEvent<AuditEntry>).detail;
+      if (!detail || typeof detail.ts !== "number" || typeof detail.source !== "string") return;
+      get().appendClientLog(detail);
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("vyom:audit", onAuditEvent);
+    }
+
+    return () => {
+      if (typeof window !== "undefined") {
+        window.removeEventListener("vyom:audit", onAuditEvent);
+      }
+    };
+  },
 
   refreshNow: async () => {
     if (inFlightDiag) return inFlightDiag;
@@ -286,6 +438,7 @@ export const useDiagnosticsStore = create<DiagnosticsState>((set, get) => ({
       if (!get().livePolling) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       void get().refreshNow();
+      void get().fetchLogs();
     }, intervalMs);
     return () => clearInterval(timer);
   },

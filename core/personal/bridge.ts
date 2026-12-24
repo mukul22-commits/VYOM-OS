@@ -17,8 +17,8 @@ import { listRepositories } from "@/core/developer/repository";
 
 export interface AppTicker {
   symbol: string;
-  price: number;
-  change: number;
+  price: number | null;
+  change: number | null;
 }
 
 export interface PersistedAppWorkspaceState {
@@ -32,13 +32,13 @@ const APP_STATE_KEY = "vyom.app.state.v1";
 
 export const DEFAULT_APP_WORKSPACE_STATE: PersistedAppWorkspaceState = {
   tickers: [
-    { symbol: "NVDA", price: 138.42, change: +2.31 },
-    { symbol: "GOOGL", price: 184.15, change: +1.18 },
-    { symbol: "MSFT", price: 429.6, change: -0.42 },
-    { symbol: "AAPL", price: 234.8, change: +0.67 },
+    { symbol: "NVDA", price: null, change: null },
+    { symbol: "GOOGL", price: null, change: null },
+    { symbol: "MSFT", price: null, change: null },
+    { symbol: "AAPL", price: null, change: null },
   ],
   weatherCity: "San Francisco",
-  sportsTeam: "Premier & Global League",
+  sportsTeam: "",
   newsTopic: "Spatial Computing & On-Device AI",
 };
 
@@ -240,9 +240,15 @@ export function buildUnifiedAppContext(): SandboxedContext[] {
     source: "connected-apps",
     untrusted: true,
     text: [
-      `Stocks watchlist: ${appState.tickers.map((t) => `${t.symbol} $${t.price.toFixed(2)} (${t.change >= 0 ? "+" : ""}${t.change.toFixed(2)}%)`).join(", ")}`,
+      `Stocks watchlist: ${appState.tickers
+        .map((t) =>
+          typeof t.price === "number" && typeof t.change === "number"
+            ? `${t.symbol} $${t.price.toFixed(2)} (${t.change >= 0 ? "+" : ""}${t.change.toFixed(2)}%)`
+            : `${t.symbol} (quote unavailable)`
+        )
+        .join(", ")}`,
       `Weather location: ${appState.weatherCity}`,
-      `Sports focus: ${appState.sportsTeam}`,
+      `Sports focus: ${appState.sportsTeam || "not set"}`,
       `News topic: ${appState.newsTopic}`,
     ].join("\n"),
   });

@@ -40,8 +40,6 @@ components/ boot + HUD
 docs/       threat-model.md, security-decisions.md
 ```
 
-## Security posture
+## Security & Deployment
 
-See `docs/threat-model.md`. Camera/mic are never requested at boot; hand
-tracking is on-device; the fist gesture privacy-locks the UI; every command
-passes the permission matrix; AI output is never executable.
+See [`SECURITY_ARCHITECTURE.md`](./SECURITY_ARCHITECTURE.md), [`docs/threat-model.md`](./docs/threat-model.md), and [`docs/VERCEL_DEPLOYMENT.md`](./docs/VERCEL_DEPLOYMENT.md) for Vercel environment configuration, serverless persistence requirements, verification checks, and rollback procedures. Camera/mic are never requested at boot; hand tracking is on-device; the fist gesture privacy-locks the UI; every command passes the permission matrix; AI output is never executable.

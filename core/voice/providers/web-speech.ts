@@ -4,6 +4,7 @@
    restricted browsers. */
 
 import type { STTCallbacks, STTProvider, TTSProvider } from "./types";
+import { useVoiceStore } from "../store";
 
 /* Minimal typings — the Web Speech API is not in the standard TS DOM lib. */
 interface WebSpeechRecognition extends EventTarget {
@@ -53,7 +54,7 @@ export class WebSpeechSTT implements STTProvider {
     this.callbacks = callbacks;
     const Ctor = window.SpeechRecognition ?? window.webkitSpeechRecognition!;
     const rec = new Ctor();
-    rec.lang = "en-US";
+    rec.lang = useVoiceStore.getState().language || "en-US";
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
@@ -130,16 +131,21 @@ export class WebSpeechSTT implements STTProvider {
   }
 }
 
+let cachedVoiceKey = "";
 let cachedVoice: SpeechSynthesisVoice | null = null;
-function pickVoice(): SpeechSynthesisVoice | null {
-  if (cachedVoice) return cachedVoice;
+function pickVoice(lang: string): SpeechSynthesisVoice | null {
+  if (cachedVoice && cachedVoiceKey === lang) return cachedVoice;
   if (typeof speechSynthesis === "undefined") return null;
   const voices = speechSynthesis.getVoices();
+  const prefix = lang.split("-")[0] || "en";
   cachedVoice =
-    voices.find((v) => v.lang === "en-US" && v.localService) ??
+    voices.find((v) => v.lang === lang && v.localService) ??
+    voices.find((v) => v.lang === lang) ??
+    voices.find((v) => v.lang.startsWith(prefix)) ??
     voices.find((v) => v.lang.startsWith("en")) ??
     voices[0] ??
     null;
+  cachedVoiceKey = lang;
   return cachedVoice;
 }
 
@@ -156,7 +162,9 @@ export class WebSpeechTTS implements TTSProvider {
     if (!this.available()) return;
     this.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    const voice = pickVoice();
+    const lang = useVoiceStore.getState().language || "en-US";
+    const voice = pickVoice(lang);
+    u.lang = lang;
     if (voice) u.voice = voice;
     u.rate = opts.rate ?? 1.05;
     u.pitch = 1;

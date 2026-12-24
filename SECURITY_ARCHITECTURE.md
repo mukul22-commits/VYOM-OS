@@ -145,17 +145,26 @@ WebAuthn public key and a 15-minute session JWT.
 
 ## 9. CSP / security headers (`next.config.ts`)
 
-Production CSP: `default-src 'self'`; scripts `'self' 'wasm-unsafe-eval'`
-(MediaPipe); no `unsafe-inline`/`unsafe-eval`; `object-src 'none'`;
-`frame-ancestors 'none'`; `form-action 'self'`; `base-uri 'self'`; fonts/data,
-blob for img/media/worker; `upgrade-insecure-requests`.
+Production CSP configured in `next.config.ts`: `default-src 'self'`;
+`script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:` (Next.js inline
+hydration scripts + MediaPipe WASM); `style-src 'self' 'unsafe-inline'`;
+`object-src 'none'`; `base-uri 'self'`; `form-action 'self'`;
+`img-src 'self' blob: data:`; `media-src 'self' blob:`;
+`worker-src 'self' blob:`; `font-src 'self' data:`;
+`connect-src 'self' https://generativelanguage.googleapis.com https://storage.googleapis.com https://cdn.jsdelivr.net`;
+and `frame-ancestors` currently allows `'self'` plus AI Studio preview domains
+(`https://aistudio.google.com`, `https://ai.studio`, `*.googleusercontent.com`,
+`*.usercontent.goog`). For standalone public domains where iframe embedding is
+unwanted, narrow `frame-ancestors` to `'none'` before launch.
 
-Audit fix: `connect-src` previously allowed bare `wss:` (any WebSocket
-endpoint — a broad exfil channel); it is now pinned to `'self'` plus the two
-Google hosts used by the AI proxy. Headers also include
-`Permissions-Policy` (camera/mic `(self)`, geolocation/usb/bluetooth denied),
-HSTS, `nosniff`, strict-origin referrer, COOP/CORP `same-origin`. The relaxed
-dev CSP (inline/eval for HMR) is dev-only and never shipped.
+Headers also include `Permissions-Policy` (`camera=(self)`,
+`microphone=(self)`, `publickey-credentials-*`, `geolocation=(self)`,
+`clipboard-write=(self)`, `usb=()`), HSTS, `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: strict-origin-when-cross-origin`,
+`Cross-Origin-Opener-Policy: same-origin`,
+`Cross-Origin-Embedder-Policy: require-corp` (required for MediaPipe
+`SharedArrayBuffer`), and `Cross-Origin-Resource-Policy: cross-origin`.
+The relaxed dev CSP (adds `'unsafe-eval'`) is dev-only and never shipped.
 
 ## 10. AI security boundaries (`app/api/ai/stream/route.ts`)
 

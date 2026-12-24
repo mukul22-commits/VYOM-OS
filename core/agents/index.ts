@@ -15,6 +15,13 @@ import type { AgentConfig, TaskResult } from "./types";
 import type { ExecutionPolicy } from "@/core/policies/types";
 import { withLimits, DEFAULT_POLICY, DEFAULT_APPROVAL_TTL_MS } from "@/core/policies/defaults";
 import { audit } from "@/core/security/audit-log";
+import {
+  cancelActiveOrchestration,
+  listSpecialists,
+  orchestrateGoal,
+  type OrchestrationReport,
+  type SpecialistAgent,
+} from "./orchestrator";
 
 export interface SubmitOptions {
   /** Use the AI plan provider (falls back to the deterministic planner). */
@@ -180,6 +187,30 @@ export const agentOS = {
 
   cancelTask(taskId: string): void {
     sessions.get(taskId)?.cancel();
+  },
+
+  cancelAllTasks(): number {
+    let count = 0;
+    for (const session of sessions.values()) {
+      session.cancel();
+      count += 1;
+    }
+    if (cancelActiveOrchestration()) count += 1;
+    audit("agentos", "emergency-stop-all", { ok: true, severity: "warn", detail: `stopped=${count}` });
+    return count;
+  },
+
+  specialists(): SpecialistAgent[] {
+    ensureBuiltins();
+    return listSpecialists();
+  },
+
+  orchestrate(goal: string, opts?: { signal?: AbortSignal }): Promise<OrchestrationReport> {
+    ensureBuiltins();
+    return orchestrateGoal(goal, {
+      signal: opts?.signal,
+      submitCoreTask: (agentId, stepGoal) => agentOS.submitTask(agentId, stepGoal),
+    });
   },
 
   /** Explicit authorization for a pending approval. Returns false if unknown. */

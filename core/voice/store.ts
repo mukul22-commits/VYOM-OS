@@ -18,6 +18,7 @@ interface VoiceState {
   pendingConfirmation: PendingConfirmation | null;
   lastCommand: string | null;
   lastReply: string | null;
+  language: string;
   conversationId: string;
 
   setStatus: (s: VoiceStatus) => void;
@@ -32,6 +33,19 @@ interface VoiceState {
   setPendingConfirmation: (p: PendingConfirmation | null) => void;
   setLastCommand: (c: string | null) => void;
   setLastReply: (r: string | null) => void;
+  setLanguage: (lang: string) => void;
+}
+
+const LANG_KEY = "vyom.voice.lang";
+
+function readInitialLanguage(): string {
+  if (typeof localStorage === "undefined") return "en-US";
+  try {
+    const saved = localStorage.getItem(LANG_KEY);
+    return saved && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(saved) ? saved : "en-US";
+  } catch {
+    return "en-US";
+  }
 }
 
 export const useVoiceStore = create<VoiceState>((set) => ({
@@ -47,6 +61,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   pendingConfirmation: null,
   lastCommand: null,
   lastReply: null,
+  language: readInitialLanguage(),
   conversationId:
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
@@ -64,4 +79,14 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   setPendingConfirmation: (pendingConfirmation) => set({ pendingConfirmation }),
   setLastCommand: (lastCommand) => set({ lastCommand }),
   setLastReply: (lastReply) => set({ lastReply }),
+  setLanguage: (language) => {
+    if (typeof localStorage !== "undefined") {
+      try {
+        localStorage.setItem(LANG_KEY, language);
+      } catch {
+        /* ignore quota errors */
+      }
+    }
+    set({ language });
+  },
 }));

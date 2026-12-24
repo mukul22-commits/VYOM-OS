@@ -1,14 +1,14 @@
 "use client";
 
 /* Vision & Multimodal panel — camera/screen sessions (consent-gated, never
-   continuous by default), vision provider status, OCR/document/objects/screen
-   analysis, gesture status, multimodal context with redaction, and the intent
-   resolver for the example utterances. The production default is "no provider"
-   — analysis stays honestly unavailable until a provider is attached. */
+   continuous by default), Gemini Multimodal Vision analysis via authenticated
+   POST /api/vision/analyze, file upload / single-frame capture, local browser
+   heuristic provider, gesture status, multimodal context, and intent resolver. */
 
 import { useEffect, useRef, useState } from "react";
 import { useShellStore } from "@/stores/shell";
 import { usePrivacyStore } from "@/stores/privacy";
+import { useAiStore } from "@/stores/ai";
 import { CameraSession } from "@/core/vision/camera";
 import { ScreenCaptureSession } from "@/core/vision/screen";
 import {
@@ -24,10 +24,18 @@ import { buildContext, contextSummary } from "@/core/multimodal/context-engine";
 import { resolveIntent, type IntentAction } from "@/core/multimodal/intent";
 import { ProvenanceBadge } from "@/modules/visualization/graphs";
 
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+const ALLOWED_MIME = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+type GeminiVisionMode = "screen" | "ocr" | "error" | "document" | "qa";
+
 export function VisionPanel() {
   const closePanel = useShellStore((s) => s.closePanel);
+  const openPanel = useShellStore((s) => s.openPanel);
+  const setScreenContext = useAiStore((s) => s.setScreenContext);
   const privacyRefresh = usePrivacyStore((s) => s.refresh);
   const captures = usePrivacyStore((s) => s.captures);
+
   const [providerInfo, setProviderInfo] = useState(visionProviderStatus());
   const [camSession] = useState(() => new CameraSession("vision"));
   const [screenSession] = useState(() => new ScreenCaptureSession("vision-screen"));
@@ -38,8 +46,24 @@ export function VisionPanel() {
   const [transcript, setTranscript] = useState("");
   const [msg, setMsg] = useState("");
   const [lastOutput, setLastOutput] = useState<{ op: string; text: string; provenance: string } | null>(null);
+
+  const [uploadedImage, setUploadedImage] = useState<{ dataUrl: string; name: string; bytes: number } | null>(null);
+  const [visionMode, setVisionMode] = useState<GeminiVisionMode>("screen");
+  const [visionQuestion, setVisionQuestion] = useState("");
+  const [consentConfirmed, setConsentConfirmed] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [visionError, setVisionError] = useState<string | null>(null);
+  const [visionResult, setVisionResult] = useState<{
+    mode: string;
+    model: string;
+    analysis: string;
+    durationMs: number;
+    redactions: number;
+  } | null>(null);
+
   const lastCameraPixels = useRef<Uint8ClampedArray | undefined>(undefined);
   const lastScreenPixels = useRef<Uint8ClampedArray | undefined>(undefined);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     privacyRefresh();
@@ -91,6 +115,131 @@ export function VisionPanel() {
     setScreenActive(false);
     privacyRefresh();
     flash("screen capture stopped");
+  };
+
+  const captureSingleFrame = async (source: "camera" | "screen") => {
+    const stream = source === "camera" ? camSession.getStream() : screenSession.getStream();
+    if (!stream) {
+      flash(`start a ${source} session first to grab a snapshot`);
+      return;
+    }
+    try {
+      const video = document.createElement("video");
+      video.muted = true;
+      video.srcObject = stream;
+      await video.play().catch(() => undefined);
+      await new Promise((r) => window.setTimeout(r, 120));
+      const width = video.videoWidth || 640;
+      const height = video.videoHeight || 360;
+      const scale = Math.min(1, 1280 / width);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("canvas 2d context unavailable");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+      const approxBytes = Math.round((dataUrl.length * 3) / 4);
+      setUploadedImage({
+        dataUrl,
+        name: `${source}-snapshot-${new Date().toISOString().slice(11, 19).replace(/:/g, "")}.jpg`,
+        bytes: approxBytes,
+      });
+      setVisionError(null);
+      flash(`captured single ${source} frame (${Math.round(approxBytes / 1024)} KB)`);
+    } catch (err) {
+      setVisionError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleFileChange = (file: File | undefined) => {
+    if (!file) return;
+    if (!ALLOWED_MIME.has(file.type)) {
+      setVisionError("Only PNG, JPEG, and WebP images are supported.");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setVisionError("Image exceeds the 4 MB upload limit.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setUploadedImage({ dataUrl: reader.result, name: file.name, bytes: file.size });
+        setVisionError(null);
+      }
+    };
+    reader.onerror = () => setVisionError("Could not read image file.");
+    reader.readAsDataURL(file);
+  };
+
+  const runGeminiVision = async () => {
+    if (!consentConfirmed) {
+      setVisionError("Confirm consent before sending image/screen context to the server AI gateway.");
+      return;
+    }
+    if (!uploadedImage && !frameText.trim() && !visionQuestion.trim()) {
+      setVisionError("Attach an image, capture a frame, or enter text/question to analyze.");
+      return;
+    }
+    setAnalyzing(true);
+    setVisionError(null);
+    try {
+      const res = await fetch("/api/vision/analyze", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: visionMode,
+          imageDataUrl: uploadedImage?.dataUrl,
+          textContext: frameText.trim() || undefined,
+          question: visionQuestion.trim() || undefined,
+          consentConfirmed: true,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        detail?: string;
+        mode?: string;
+        model?: string;
+        analysis?: string;
+        durationMs?: number;
+        redactions?: number;
+      };
+      if (!res.ok) {
+        setVisionError(
+          res.status === 401
+            ? "Sign in with your passkey or local session to run Gemini Vision analysis."
+            : res.status === 503
+              ? "Server Gemini provider is not configured (GEMINI_API_KEY missing)."
+              : data.detail || data.error || `Vision request failed (HTTP ${res.status})`
+        );
+        return;
+      }
+      const result = {
+        mode: data.mode ?? visionMode,
+        model: data.model ?? "gemini",
+        analysis: data.analysis ?? "",
+        durationMs: data.durationMs ?? 0,
+        redactions: data.redactions ?? 0,
+      };
+      setVisionResult(result);
+      setLastOutput({ op: result.mode, text: result.analysis, provenance: "live" });
+    } catch (err) {
+      setVisionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const sendResultToAssistant = () => {
+    const text = visionResult?.analysis || lastOutput?.text || frameText.trim();
+    if (!text) return;
+    setScreenContext({
+      source: visionResult ? `vision:${visionResult.mode}` : "vision-panel",
+      text,
+    });
+    openPanel("assistant");
   };
 
   const runOp = async (op: "ocr" | "document" | "objects" | "screen") => {
@@ -152,8 +301,117 @@ export function VisionPanel() {
       {msg && <div className="personal-line cyber-msg">{msg}</div>}
 
       <div className="personal-card">
+        <div className="personal-card-title">Gemini Multimodal Vision (Server Gateway)</div>
+        <div className="personal-line dim">
+          Upload a screenshot/document (PNG, JPEG, or WebP, max 4 MB) or grab a single frame from an active capture
+          session. Nothing is sent without explicit consent.
+        </div>
+        <div className="personal-input-row">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="personal-input"
+            aria-label="Upload image for vision analysis"
+            onChange={(e) => handleFileChange(e.target.files?.[0])}
+          />
+          <button
+            type="button"
+            className="action-btn tiny"
+            disabled={!screenActive}
+            onClick={() => void captureSingleFrame("screen")}
+          >
+            GRAB SCREEN
+          </button>
+          <button
+            type="button"
+            className="action-btn tiny"
+            disabled={!camActive}
+            onClick={() => void captureSingleFrame("camera")}
+          >
+            GRAB CAMERA
+          </button>
+          {uploadedImage && (
+            <button
+              type="button"
+              className="action-btn tiny"
+              onClick={() => {
+                setUploadedImage(null);
+                if (fileInputRef.current) fileInputRef.current.value = "";
+              }}
+            >
+              REMOVE
+            </button>
+          )}
+        </div>
+
+        {uploadedImage && (
+          <div className="personal-line dim tabular-nums">
+            Attached: <b>{uploadedImage.name}</b> ({Math.round(uploadedImage.bytes / 1024)} KB)
+          </div>
+        )}
+
+        <div className="personal-input-row">
+          <select
+            className="personal-input"
+            aria-label="Vision analysis mode"
+            value={visionMode}
+            onChange={(e) => setVisionMode(e.target.value as GeminiVisionMode)}
+          >
+            <option value="screen">Screen Analysis</option>
+            <option value="ocr">OCR Text Extraction</option>
+            <option value="error">Error Diagnosis</option>
+            <option value="document">Document Summary</option>
+            <option value="qa">Visual Q&A</option>
+          </select>
+          <input
+            className="personal-input"
+            placeholder="Optional question about this image or screen…"
+            value={visionQuestion}
+            onChange={(e) => setVisionQuestion(e.target.value)}
+          />
+        </div>
+
+        <label className="vyom-check-label" style={{ marginTop: 4 }}>
+          <input
+            type="checkbox"
+            checked={consentConfirmed}
+            onChange={(e) => setConsentConfirmed(e.target.checked)}
+          />
+          <span>I consent to sending this snapshot/text to the server AI gateway for one-time analysis.</span>
+        </label>
+
+        <div className="personal-input-row">
+          <button
+            type="button"
+            className="action-btn tiny"
+            disabled={analyzing || !consentConfirmed}
+            onClick={() => void runGeminiVision()}
+          >
+            {analyzing ? "ANALYZING…" : "ANALYZE WITH GEMINI"}
+          </button>
+          {(visionResult || lastOutput || frameText.trim()) && (
+            <button type="button" className="action-btn tiny" onClick={sendResultToAssistant}>
+              SEND TO AI ASSISTANT
+            </button>
+          )}
+        </div>
+
+        {visionError && <div className="vault-error" role="alert">{visionError}</div>}
+
+        {visionResult && (
+          <div className="personal-line cyber-msg" style={{ whiteSpace: "pre-wrap" }}>
+            <b>{visionResult.mode.toUpperCase()}</b> · {visionResult.model} · {visionResult.durationMs}ms
+            {visionResult.redactions > 0 ? ` · ${visionResult.redactions} redaction(s)` : ""}
+            <br />
+            {visionResult.analysis}
+          </div>
+        )}
+      </div>
+
+      <div className="personal-card">
         <div className="personal-card-title">
-          Provider: {providerInfo.status.toUpperCase()} {providerInfo.provider && <span className="personal-row-meta dim">({providerInfo.provider})</span>}
+          Local Provider: {providerInfo.status.toUpperCase()} {providerInfo.provider && <span className="personal-row-meta dim">({providerInfo.provider})</span>}
         </div>
         <div className="personal-line dim">
           Production default has no provider — analysis is unavailable until one is attached. BROWSER (LIVE) analyzes real

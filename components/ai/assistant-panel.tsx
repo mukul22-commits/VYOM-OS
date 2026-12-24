@@ -11,8 +11,10 @@ import {
   Check,
   Copy,
   Database,
+  History,
   MapPin,
   PhoneCall,
+  Plus,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -115,6 +117,16 @@ export function AssistantPanel() {
   const preferredProvider = useAiStore((s) => s.preferredProvider);
   const setPreferredProvider = useAiStore((s) => s.setPreferredProvider);
   const fetchConfig = useAiStore((s) => s.fetchConfig);
+  const conversationId = useAiStore((s) => s.conversationId);
+  const conversations = useAiStore((s) => s.conversations);
+  const totalPromptTokens = useAiStore((s) => s.totalPromptTokens);
+  const totalCompletionTokens = useAiStore((s) => s.totalCompletionTokens);
+  const lastLatencyMs = useAiStore((s) => s.lastLatencyMs);
+  const screenContext = useAiStore((s) => s.screenContext);
+  const setScreenContext = useAiStore((s) => s.setScreenContext);
+  const newConversation = useAiStore((s) => s.newConversation);
+  const selectConversation = useAiStore((s) => s.selectConversation);
+  const deleteConversation = useAiStore((s) => s.deleteConversation);
   const turns = useAiStore((s) => s.turns);
   const streaming = useAiStore((s) => s.streaming);
   const pendingActions = useAiStore((s) => s.pendingActions);
@@ -126,6 +138,9 @@ export function AssistantPanel() {
   const [input, setInput] = useState("");
   const [attachContext, setAttachContext] = useState(true);
   const [autoSpeak, setAutoSpeak] = useState(false);
+  const [showThreads, setShowThreads] = useState(false);
+  const [threadSearch, setThreadSearch] = useState("");
+  const [confirmDeleteThreadId, setConfirmDeleteThreadId] = useState<string | null>(null);
   const [actionNote, setActionNote] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -198,6 +213,15 @@ export function AssistantPanel() {
     : "AI ASSISTANT";
 
   const openPending = pendingActions.filter((a) => a.status === "pending");
+  const totalTokens = totalPromptTokens + totalCompletionTokens;
+  const filteredThreads = conversations.filter((c) => {
+    const q = threadSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.title.toLowerCase().includes(q) ||
+      c.turns.some((t) => t.content.toLowerCase().includes(q))
+    );
+  });
 
   return (
     <div
@@ -210,7 +234,11 @@ export function AssistantPanel() {
       <div className="modal-title">
         <Bot size={16} />
         <span>PERSONAL AI ASSISTANT</span>
-        <span className="vyom-meta-inline">{activeProviderLabel} · {health.toUpperCase()}</span>
+        <span className="vyom-meta-inline tabular-nums">
+          {activeProviderLabel} · {health.toUpperCase()}
+          {totalTokens > 0 ? ` · ~${totalTokens} tok` : ""}
+          {lastLatencyMs !== null ? ` · ${lastLatencyMs}ms` : ""}
+        </span>
         <button type="button" className="modal-close" onClick={closePanel} aria-label="Close">
           <X size={14} />
         </button>
@@ -218,6 +246,23 @@ export function AssistantPanel() {
 
       <div className="vyom-toolbar">
         <div className="vyom-btn-row">
+          <button
+            type="button"
+            className={`action-btn tiny ${showThreads ? "selected" : ""}`}
+            onClick={() => setShowThreads((v) => !v)}
+          >
+            <History size={12} /> THREADS ({conversations.length})
+          </button>
+          <button
+            type="button"
+            className="action-btn tiny"
+            onClick={() => {
+              newConversation();
+              setActionNote(null);
+            }}
+          >
+            <Plus size={12} /> NEW CHAT
+          </button>
           <label className="vyom-check-label">
             <input
               type="checkbox"
@@ -290,6 +335,95 @@ export function AssistantPanel() {
           </button>
         </div>
       </div>
+
+      {showThreads && (
+        <div className="personal-card" style={{ marginBottom: 8 }}>
+          <div className="personal-input-row" style={{ marginBottom: 6 }}>
+            <input
+              type="search"
+              className="personal-input"
+              placeholder="Search saved conversations…"
+              aria-label="Search saved conversations"
+              value={threadSearch}
+              onChange={(e) => setThreadSearch(e.target.value)}
+            />
+          </div>
+          {filteredThreads.length === 0 ? (
+            <div className="settings-hint">No saved conversations match.</div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 160, overflowY: "auto" }}>
+              {filteredThreads.map((t) => (
+                <div
+                  key={t.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    padding: "4px 6px",
+                    borderRadius: 6,
+                    background: t.id === conversationId ? "rgba(58,128,255,0.16)" : "transparent",
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="action-btn tiny"
+                    style={{ flex: 1, justifyContent: "space-between", textAlign: "left" }}
+                    onClick={() => {
+                      selectConversation(t.id);
+                      setShowThreads(false);
+                    }}
+                  >
+                    <span>{t.title}</span>
+                    <span className="settings-hint tabular-nums">{t.turns.length} msg</span>
+                  </button>
+                  {confirmDeleteThreadId === t.id ? (
+                    <>
+                      <button
+                        type="button"
+                        className="action-btn tiny"
+                        onClick={() => setConfirmDeleteThreadId(null)}
+                      >
+                        KEEP
+                      </button>
+                      <button
+                        type="button"
+                        className="approval-deny"
+                        onClick={() => {
+                          deleteConversation(t.id);
+                          setConfirmDeleteThreadId(null);
+                        }}
+                      >
+                        DELETE
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="action-btn tiny"
+                      aria-label={`Delete conversation ${t.title}`}
+                      onClick={() => setConfirmDeleteThreadId(t.id)}
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {screenContext && (
+        <div className="personal-card" style={{ marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <div className="settings-hint" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            Attached screen context ({screenContext.source}): {screenContext.text.slice(0, 120)}
+          </div>
+          <button type="button" className="action-btn tiny" onClick={() => setScreenContext(null)}>
+            <X size={11} /> REMOVE
+          </button>
+        </div>
+      )}
 
       <div className="vyom-chat-scroll" ref={scrollRef} tabIndex={0} role="log" aria-live="polite" aria-label="Assistant messages">
         {turns.length === 0 ? (

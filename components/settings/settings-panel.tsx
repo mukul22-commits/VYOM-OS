@@ -48,6 +48,8 @@ export function SettingsPanel() {
   const voiceProviderId = useVoiceStore((s) => s.providerId);
   const voiceAvailability = useVoiceStore((s) => s.availability);
   const wakeEnabled = useVoiceStore((s) => s.wakeEnabled);
+  const voiceLanguage = useVoiceStore((s) => s.language);
+  const setVoiceLanguage = useVoiceStore((s) => s.setLanguage);
   const location = useLocationStore();
   const [passkeyUser, setPasskeyUser] = useState("vyom-operator");
   const [passkeyMsg, setPasskeyMsg] = useState<string | null>(null);
@@ -200,6 +202,27 @@ export function SettingsPanel() {
               note("voice-wake", String(e.target.checked));
             }}
           />
+        </label>
+        <label className="settings-row">
+          <span className="settings-label">Voice language</span>
+          <select
+            className="vyom-select"
+            aria-label="Voice recognition and synthesis language"
+            value={voiceLanguage}
+            onChange={(e) => {
+              setVoiceLanguage(e.target.value);
+              note("voice-language", e.target.value);
+            }}
+          >
+            <option value="en-US">English (US)</option>
+            <option value="en-GB">English (UK)</option>
+            <option value="en-IN">English (India)</option>
+            <option value="hi-IN">Hindi (India)</option>
+            <option value="es-ES">Spanish (ES)</option>
+            <option value="fr-FR">French (FR)</option>
+            <option value="de-DE">German (DE)</option>
+            <option value="ja-JP">Japanese (JP)</option>
+          </select>
         </label>
         <div className="settings-hint">
           Voice STT engine: {voiceProviderId.toUpperCase()} · {voiceAvailability.stt ? "Ready (auto-fallback to server STT enabled)" : "Unavailable"}

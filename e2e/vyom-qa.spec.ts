@@ -159,7 +159,22 @@ test.describe("VYOM-OS Cross-Device, Accessibility, Security & Compatibility QA"
     await expect(diagDialog.getByRole("group", { name: "GPU Memory Pressure" })).toBeVisible();
     await expect(diagDialog.getByRole("region", { name: "Hardware Battery Monitor" })).toBeVisible();
     await assertNoSeriousA11yViolations(page, "System Diagnostics Panel");
+
+    const logsTab = diagDialog.getByRole("tab", { name: /System Logs/i });
+    await expect(logsTab).toBeVisible();
+    await logsTab.click();
+    await expect(diagDialog.getByRole("log", { name: "Real-time system logs" })).toBeVisible();
+    await expect(diagDialog.getByLabel("Filter system logs")).toBeVisible();
+    await assertNoSeriousA11yViolations(page, "System Diagnostics Logs Tab");
+
     await page.keyboard.press("Escape");
+
+    const companionBtn = page.getByRole("button", { name: "Toggle quick companion dock" });
+    await expect(companionBtn).toBeVisible();
+    await companionBtn.click();
+    await expect(page.getByRole("region", { name: "Quick Companion Controls" })).toBeVisible();
+    await assertNoSeriousA11yViolations(page, "Quick Companion Popover");
+    await page.getByRole("button", { name: "Close companion" }).click();
 
     expect(pageErrors).toEqual([]);
   });

@@ -29,9 +29,14 @@ import {
   type OrgConfig,
 } from "@/core/enterprise/dashboard";
 
-const SECRET = "org demo secret 17";
+function createEphemeralDemoPassword(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return `Vyom!${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
 
 export function EnterprisePanel() {
+  const [sandboxPassword] = useState<string>(() => createEphemeralDemoPassword());
   const closePanel = useShellStore((s) => s.closePanel);
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [tenantName, setTenantName] = useState("");
@@ -64,7 +69,7 @@ export function EnterprisePanel() {
     provisionTenantRoles(tenant.id);
     // bootstrap super-admin for this tenant
     const email = `admin@${tenantName.trim().toLowerCase().replace(/\s+/g, "")}.example`;
-    const admin = await createUser({ tenantId: tenant.id, email, displayName: "Bootstrap Admin", password: SECRET }, { tenantId: tenant.id, userId: "bootstrap" });
+    const admin = await createUser({ tenantId: tenant.id, email, displayName: "Bootstrap Admin", password: sandboxPassword }, { tenantId: tenant.id, userId: "bootstrap" });
     setSuperAdmin(admin.id, true, "bootstrap");
     setUserStatus(admin.id, "active", { tenantId: tenant.id, userId: admin.id, user: { roleIds: [], isSuperAdmin: true } });
     setActiveTenantId(tenant.id);
@@ -77,8 +82,8 @@ export function EnterprisePanel() {
     if (!activeTenantId || !adminUserId) return;
     try {
       const adminEmail = getUser(adminUserId)?.email ?? "";
-      const s = await login(activeTenantId, adminEmail, SECRET);
-      const elevated = await elevateSession(s.token, SECRET);
+      const s = await login(activeTenantId, adminEmail, sandboxPassword);
+      const elevated = await elevateSession(s.token, sandboxPassword);
       setSession(elevated);
       await refreshAll(elevated.token);
       flash(`signed in + elevated (${elevated.userId})`);
@@ -140,7 +145,10 @@ export function EnterprisePanel() {
 
   return (
     <div className="agents-section personal-panel">
-      <div className="settings-group-label">Enterprise & Organization</div>
+      <div className="settings-group-label">Enterprise &amp; Organization (Local Sandbox Demo)</div>
+      <div className="personal-line dim">
+        Interactive client-side simulation only — tenants, devices, and sessions stay in browser memory and are not persisted to a production backend.
+      </div>
       {msg && <div className="personal-line cyber-msg">{msg}</div>}
 
       <div className="personal-card">

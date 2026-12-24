@@ -174,7 +174,10 @@ export function ModuleWorkspacePanel() {
 
       {config.id === "stocks" && (
         <div className="personal-col">
-          <div className="settings-group-label">Portfolio &amp; Watchlist (Persisted)</div>
+          <div className="settings-group-label">Watchlist (Persisted Locally — Live Quotes Not Connected)</div>
+          <div className="personal-line dim">
+            No live market data provider is configured. Symbols are saved locally for quick AI &amp; task workflows.
+          </div>
           <div className="personal-input-row">
             <input
               className="personal-input"
@@ -189,7 +192,7 @@ export function ModuleWorkspacePanel() {
               onClick={() => {
                 const sym = newTicker.trim().slice(0, 8);
                 if (sym && !tickers.some((t) => t.symbol === sym)) {
-                  const next = [...tickers, { symbol: sym, price: 112.4, change: +0.94 }];
+                  const next = [...tickers, { symbol: sym, price: null, change: null }];
                   setTickers(next);
                   writeAppWorkspaceState({ tickers: next });
                 }
@@ -202,10 +205,8 @@ export function ModuleWorkspacePanel() {
           {tickers.map((t) => (
             <div key={t.symbol} className="personal-row">
               <span className="personal-row-title">{t.symbol}</span>
-              <span className="personal-row-meta">${t.price.toFixed(2)}</span>
-              <span className={`personal-row-meta ${t.change >= 0 ? "" : "err"}`}>
-                {t.change >= 0 ? "+" : ""}
-                {t.change.toFixed(2)}%
+              <span className="personal-row-meta dim">
+                {typeof t.price === "number" ? `$${t.price.toFixed(2)}` : "Quote unavailable"}
               </span>
               <button
                 type="button"
@@ -213,21 +214,36 @@ export function ModuleWorkspacePanel() {
                 onClick={() =>
                   void saveQuickWork(
                     "task",
-                    `Review ${t.symbol} position ($${t.price.toFixed(2)})`,
+                    `Review ${t.symbol} position`,
                     `Watchlist check for ${t.symbol}`
                   )
                 }
               >
                 + TASK
               </button>
+              <button
+                type="button"
+                className="action-btn tiny"
+                aria-label={`Remove ${t.symbol} from watchlist`}
+                onClick={() => {
+                  const next = tickers.filter((item) => item.symbol !== t.symbol);
+                  setTickers(next);
+                  writeAppWorkspaceState({ tickers: next });
+                }}
+              >
+                <X size={11} />
+              </button>
             </div>
           ))}
+          {tickers.length === 0 && (
+            <div className="personal-line dim">No watched symbols yet — add one above.</div>
+          )}
         </div>
       )}
 
       {config.id === "weather" && (
         <div className="personal-col">
-          <div className="settings-group-label">Local Atmosphere &amp; Trip Prep</div>
+          <div className="settings-group-label">Saved Location &amp; Trip Prep (Live Feed Not Connected)</div>
           <div className="personal-input-row">
             <input
               className="personal-input"
@@ -253,8 +269,10 @@ export function ModuleWorkspacePanel() {
             </button>
           </div>
           <div className="personal-card">
-            <div className="personal-card-title">{city || "San Francisco"} · Clear Spatial Sky</div>
-            <div className="personal-line">18°C · Humidity 61% · Wind 12 km/h WNW · UV Index 3 (Moderate)</div>
+            <div className="personal-card-title">{city || "No location set"} · Weather API Not Connected</div>
+            <div className="personal-line dim">
+              Configure a live weather provider to display real temperature, wind, and UV forecasts. Saved locations still sync to reminders and AI context.
+            </div>
           </div>
         </div>
       )}
@@ -307,7 +325,7 @@ export function ModuleWorkspacePanel() {
 
       {config.id === "news" && (
         <div className="personal-col">
-          <div className="settings-group-label">Executive Briefings (Tagged Sources)</div>
+          <div className="settings-group-label">Briefing Topics (Live Feed Not Connected)</div>
           <div className="personal-input-row">
             <input
               className="personal-input"
@@ -333,26 +351,26 @@ export function ModuleWorkspacePanel() {
             </button>
           </div>
           <div className="personal-card">
-            <div className="personal-card-title">[SOURCE: TECH BRIEF] {newsTopic}</div>
-            <div className="personal-line dim">All external articles pass through prompt-injection fencing before AI summarization.</div>
+            <div className="personal-card-title">{newsTopic || "No topic selected"} · Feed Provider Not Configured</div>
+            <div className="personal-line dim">No external news RSS/API feed is connected yet. Saved topics pass into Personal Work notes and prompt-injection-fenced AI context.</div>
           </div>
         </div>
       )}
 
       {config.id === "instagram" && (
         <div className="personal-col">
-          <div className="settings-group-label">Creator Reach &amp; Personal Workflow</div>
+          <div className="settings-group-label">Creator Workflow (Instagram API Not Connected)</div>
           <div className="personal-row">
-            <span className="personal-row-title">Weekly Reel Reach</span>
-            <span className="personal-row-meta">42.8K (+14%)</span>
+            <span className="personal-row-title">Instagram Account &amp; Metrics</span>
+            <span className="personal-row-meta dim">Not connected (OAuth required)</span>
           </div>
           <div className="personal-row">
-            <span className="personal-row-title">Pending Creator DMs</span>
-            <span className="personal-row-meta">Synced with Comms AI Receptionist</span>
+            <span className="personal-row-title">DM Draft Triage</span>
+            <span className="personal-row-meta dim">Manual / local Comms queue</span>
           </div>
           <div className="vyom-btn-row">
             <button type="button" className="action-btn tiny" onClick={() => openPanel("comms")}>
-              OPEN CREATOR DMS
+              OPEN COMMS
             </button>
             <button
               type="button"
@@ -373,7 +391,7 @@ export function ModuleWorkspacePanel() {
 
       {config.id === "sports" && (
         <div className="personal-col">
-          <div className="settings-group-label">Matchday &amp; Standings Board</div>
+          <div className="settings-group-label">Followed Teams &amp; Reminders (Live Scores Not Connected)</div>
           <div className="personal-input-row">
             <input
               className="personal-input"
@@ -387,16 +405,20 @@ export function ModuleWorkspacePanel() {
             <button
               type="button"
               className="action-btn tiny"
+              disabled={!sportsTeam.trim()}
               onClick={() =>
                 void saveQuickWork(
                   "reminder",
-                  `Matchday alert: ${sportsTeam}`,
+                  `Matchday alert: ${sportsTeam.trim()}`,
                   "Saved from Sports glass card"
                 )
               }
             >
               + MATCH REMINDER
             </button>
+          </div>
+          <div className="personal-line dim">
+            No live scores/standings feed is connected yet. Save your followed team to create matchday reminders.
           </div>
         </div>
       )}
