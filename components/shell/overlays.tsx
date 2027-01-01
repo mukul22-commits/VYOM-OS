@@ -13,6 +13,7 @@ import { DashboardPanel } from "@/components/settings/dashboard-panel";
 import { ModuleWorkspacePanel } from "@/components/apps/module-workspace-panel";
 import { AgentPanel } from "@/components/agents/agent-panel";
 import { AssistantPanel } from "@/components/ai/assistant-panel";
+import { AssistantControlDock } from "@/components/ai/assistant-control-dock";
 import { CommsPanel } from "@/modules/comms/comms-panel";
 import { PersonalPanel } from "@/modules/personal/personal-panel";
 import { MemoryPanel } from "@/modules/memory/memory-panel";
@@ -39,14 +40,17 @@ export function Overlays() {
 
   useEffect(() => {
     if (panel === "none") {
-      if (restoreFocusRef.current && typeof restoreFocusRef.current.focus === "function") {
+      if (restoreFocusRef.current?.isConnected) {
         restoreFocusRef.current.focus();
+      } else {
+        document.querySelector<HTMLButtonElement>("[data-vyom-core-toggle]")?.focus();
       }
       restoreFocusRef.current = null;
       return;
     }
 
-    if (!restoreFocusRef.current && document.activeElement instanceof HTMLElement) {
+    if (!restoreFocusRef.current && document.activeElement instanceof HTMLElement
+      && document.activeElement !== document.body) {
       restoreFocusRef.current = document.activeElement;
     }
 
@@ -94,7 +98,7 @@ export function Overlays() {
     };
   }, [panel, closePanel]);
 
-  if (panel === "none") return null;
+  if (panel === "none") return <AssistantControlDock />;
 
   const onBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.target === e.currentTarget) closePanel();
